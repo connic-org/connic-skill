@@ -102,6 +102,10 @@ context_compression:                # LLM agents only; omitted = compression off
     keep_recent_runs: 1             # default 1; recent runs kept unsummarized
   max_prompt_tokens: 100000         # optional; early compression from model-reported prompt usage
 
+sandbox:                            # LLM agents only; adds the run_code tool (sandboxed Python)
+  enabled: true                     # default true when block is present
+  tool_code_mode: true              # default false; tools become functions inside run_code; not for voice agents
+
 concurrency:
   key: process_id                   # dot-path into the raw trigger payload
   on_conflict: queue                # queue | drop | coalesce
@@ -220,7 +224,7 @@ tools:
   - support.lookup_account
 ```
 
-All `voice_config` fields are optional except `interruptions.enabled` when the `interruptions` object is present. `thinking_sound`, `hang_up_allowed`, and `press_keys_allowed` default to `true`, `wait_on_hold_allowed` to `false`; omitting `interruptions` leaves interruptions enabled, and omitting `greeting` makes the agent wait for the other side to speak first, on incoming and outgoing calls. `silence_ms` defaults to 500 milliseconds and must be greater than zero. `interruptions.min_speech_ms` is how long the caller must speak while the agent talks before the agent stops; it defaults to 500 milliseconds and accepts 0 to 5000. `idle_timeout_seconds` must be greater than zero and counts only speech (the agent's while it plays on the call, and the other side's); running tools and waiting on hold keep the call open. `language` takes a code such as `de-DE`: it goes into the instructions, which set the spoken language, and to the provider's transcription.
+All `voice_config` fields are optional except `interruptions.enabled` when the `interruptions` object is present. `thinking_sound`, `hang_up_allowed`, and `press_keys_allowed` default to `true`, `wait_on_hold_allowed` to `false`; omitting `interruptions` leaves interruptions enabled, and omitting `greeting` makes the agent wait for the other side to speak first, on incoming and outgoing calls. The caller can't interrupt the greeting. `silence_ms` defaults to 500 milliseconds and must be greater than zero. `interruptions.min_speech_ms` is how long the caller must speak while the agent talks before the agent stops; it defaults to 500 milliseconds and accepts 0 to 5000. `idle_timeout_seconds` must be greater than zero and counts only speech (the agent's while it plays on the call, and the other side's); running tools and waiting on hold keep the call open. `language` takes a code such as `de-DE`: it goes into the instructions, which set the spoken language, and to the provider's transcription.
 
 For OpenAI, `transcription_model` selects the model that transcribes caller speech. For Azure, it names an existing transcription deployment in the same resource. Omit it to disable caller transcription for those providers. Gemini, Vertex AI, and `connic/gemini-3.8-live` provide native transcription without this setting.
 
@@ -417,6 +421,14 @@ Compression is off unless the block is configured. When enabled, a context-windo
 `model` is optional and selects only the context and stored-history summary model; when omitted, summaries use the agent model. Summary requests have their own bounded attempt sequence and share the run deadline and `attempt_timeout`. The repaired agent request stays on whichever primary or fallback model overflowed. `max_prompt_tokens` is optional and compresses earlier using prompt usage reported by prior model calls. `keep_recent_messages` controls how many recent messages stay verbatim. `session_history.interval` is optional and only needed if stored session history should be compacted between runs on a fixed cadence. Lower values compact older history more often. Every `interval`-th run ends by summarizing older stored history, keeping the last `keep_recent_runs` runs verbatim. Without it, each run loads the full stored history and compression only shortens requests. Stored history has no total size or run-count limit; each stored message can be up to 5 MB. `context_compression` is only valid on `type: llm` agents.
 
 Active sessions can be viewed and deleted in the dashboard under **Storage > Sessions**. Sessions are scoped per environment.
+
+## Code execution (`sandbox`)
+
+`sandbox` gives an LLM agent the `run_code` tool. The model writes Python 3.14 code; the result is the value of the last expression plus printed output. The sandbox has the standard library modules asyncio, base64, bisect, collections, copy, csv, dataclasses, datetime, decimal, functools, hashlib, itertools, json, math, random, re, statistics, time, typing and unicodedata, and no io module (csv reads `text.splitlines()`). It has no network, file system, environment variables or other packages. Variables persist across `run_code` calls within one run. Limits per call: 30 s of execution (tool waits don't count), 256 MB memory, 100,000 printed characters, 100,000 characters of result.
+
+The file tools listed in `tools` are also async functions in `run_code`: `file_read` returns `{"file": metadata, "content": bytes}` and `file_write` takes text or bytes. Access rules apply. They stay direct tools too.
+
+`tool_code_mode: true` moves the agent's other tools into `run_code` as async functions with Python signatures built from their parameter schemas and return annotations, so the model fetches, filters and aggregates in one step and only the answer reaches the model. Use it for agents whose tasks chain several tool calls or handle large tool results; for agents that make one call per task it adds nothing. Calls from code run tool hooks, access rules and test mocks, and show in the trace under the `run_code` span. Tools in `approval.tools` or `approval.inputs`, MCP tools with an app UI, `app_publish`/`app_preview`, MCP connect-link tools and `web_browser_*` stay direct tools. Discoverable tools are found with `search_tools` as usual and then called inside `run_code`. A tool named `run_code` collides with the sandbox and fails validation.
 
 A configured key path has to resolve to a non-empty value before the run starts, so `context.chat_id` needs to be populated in middleware (or come from `input.*` directly). Pull it from the raw connector payload — don't try to parse it out of the user's text message:
 
