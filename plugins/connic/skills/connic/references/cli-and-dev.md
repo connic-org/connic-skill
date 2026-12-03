@@ -78,11 +78,14 @@ Catches:
 - Agent limits: more than 200 tools (see [tool limit](agent-yaml.md#tools-list--patterns)), more than 50 MCP servers, retry options above their maximums, `concurrency` on a sequential agent, and more than 100 or invalid `database.collections` or `retrieval.namespaces` entries. The plan limit on `max_concurrent_runs` is checked when a deploy, `connic test`, or `connic dev` upload starts.
 - Schema files referenced by `output_schema:` that don't exist or aren't valid JSON.
 - Middleware/hooks modules that cannot be parsed or discovered, and guardrails that fail to import.
-- Connector files in `connectors/`: shape, types and modes, `config` values (five-field cron or macro, `rate_limit.key` with `per_key`, numeric Telegram IDs, outbound webhook URL without a bridge on `https://` port 443 without credentials, `files_required` only on types that receive files), generated fields, `${VAR}` syntax, linked agents and outbound `source` keys that don't exist, and name clashes between files. It warns about deprecated settings, such as `bridge` on a Kafka, SQS, S3, Postgres, or email connector (the bridge belongs on the Connection). Environment names, Connections, Bridges, Variables, and phone-number availability are only checked when a deploy starts. See [Connectors in code](connectors.md#connectors-in-code).
+- Connector files in `connectors/`: shape, types, `config` and the settings of `triggers`, `results`, and `calls` at their level (five-field cron or macro, `rate_limit.key` with `per_key`, numeric Telegram IDs, webhook `outbound_url` without a bridge on `https://` port 443 without credentials, `files_required` only on triggers of types that receive files), generated fields, `${VAR}` syntax, agents of entries that don't exist or lack `voice_config` on voice numbers, result `source` keys that aren't connector files with a trigger for the same agent, and name clashes between files. Lint prints each connector as `<key>: <type> → triggers: …; results: …` with its environments. It warns about files with `mode:` and `agents:` and prints the `triggers`, `results`, and `calls` that replace them, and about deprecated settings, such as `bridge` on a Kafka, SQS, S3, Postgres, or email connector (the bridge belongs on the Connection). Environment names, Connections, Bridges, Variables, and phone-number availability are only checked when a deploy starts. See [Connectors in code](connectors.md#connectors-in-code).
+- Connector tool references (`connector:<key>.<tool>`) in `tools` and `discoverable_tools`: for keys of files in `connectors/`, the tool must exist in the type's catalog (the error lists the available tools), a wildcard must match one, and the model-facing `<key>__<tool>` must fit 64 characters. Keys without a file, such as dashboard connectors, are reported as "connector tool ref(s) not checked locally" with "the deploy checks it". The deploy checks every key against the target environment, including that a file is deployed there.
 - App files in `apps/`: shape, build settings, sign-in fields, `${VAR}` placement, access-rule syntax and the names each rule may use, lookup names, a `package.json` and lockfile in each `apps/<key>/`, folders without a `.yaml`, and listed connectors that aren't `apps_only` or aren't deployed to the app's environments. Whether each rule can be enforced, environment names, Variables, permission groups, domains, and plan limits are checked when a deploy or `connic dev` upload starts. See [Apps](apps.md).
 - Test suites in `tests/` that don't match the suite schema or target an agent that doesn't exist, whether named by `agent:` or by the file name. An unknown-agent error names the file and suggests close agent names. Lint also reports test cases that reference an app missing from `apps/`.
 
-Run this before every deploy. There is no `--json` flag — `lint` only takes `--verbose` / `-v`.
+Run this before every deploy. There is no `--json` flag; `lint` takes `--verbose` / `-v` and `--fix`.
+
+`connic lint --fix` first rewrites deprecated settings that have an exact replacement, then lints: connector files with `mode:` and `agents:`, environment overrides included (a file is written only when it deploys the same), `usage: agent_tool` links as `connector:<key>.<tool>` in the agent's `tools`, `database`, `retrieval` and `files` as `access`, and MCP `oauth` as `credential`. Comments and key order stay. It prints each rewritten file and what is left by hand: middleware that calls `send_connector`, prompts that name an old tool, agent tools of types whose results go through more than one tool, settings inherited from `_defaults.yaml`, and voice files on the same number or line, which one connector can hold. `reasoning_budget` stays a warning.
 
 ## `connic tools`
 
@@ -95,6 +98,8 @@ Prints every custom function discovered under `tools/`, grouped by module. Use t
 - A new function in `tools/` is discoverable.
 - A wildcard like `billing.*` resolves to the functions you expected.
 - A function isn't accidentally exposed (e.g. because it doesn't start with `_`).
+
+It also lists the tools of every connector file in `connectors/` whose type has a catalog, per file and type, to reference as `connector:<key>.<tool>` or `connector:<key>.*`.
 
 ## `connic dev`
 
@@ -409,7 +414,7 @@ def mock_data_customer_add_customer(tool_name, params, context):
     return {"id": "cust_test_1", **params}
 ```
 
-Only custom file tool implementations are eligible. Predefined tools (`db_find`, `web_search`, `trigger_agent`, …) and `api:` tool implementations run for real. Agent-tool outbound connectors and middleware outbound connectors called through `send_connector` are the exception: tests record those calls and skip delivery.
+Only custom file tool implementations are eligible. Predefined tools (`db_find`, `web_search`, `trigger_agent`, …) and `api:` tool implementations run for real. [Connector tools](connectors.md#agent-tools) are the exception: they never reach the system, whether the model calls them or code calls `connector(key).<tool>()`. The mocks module can answer them with `mock_connector_<key>__<tool>(tool_name, params, context)` for one tool (characters of the key other than letters, digits, and `_` become `_`) or `mock_connector(tool_name, params, context)` for all, where `tool_name` is the model-facing name such as `acme-jira__get_issue`; without one a call returns `{"mocked": true}`. They are recorded under that name for `expected_tool_calls`, and `strict_mocks` doesn't apply to them. Results are never delivered in tests, and calls through the deprecated `send_connector` are recorded without delivery.
 
 #### Middleware replacements
 

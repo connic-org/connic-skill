@@ -101,7 +101,7 @@ def gated(resource: str, context: dict) -> str:
     return f"Edited {resource}"
 ```
 
-- `StopProcessing(msg, publish_outbound=True)` — raise from a tool, middleware, or hook. Ends the *entire run* gracefully (status `completed`, the message becomes the run's output). Used when a precondition isn't met but it's not an error. Pass `publish_outbound=False` to suppress the **automatic outbound connector** for this completed run. It does not undo an agent-tool or middleware outbound connector call.
+- `StopProcessing(msg, publish_outbound=True)` — raise from a tool, middleware, or hook. Ends the *entire run* gracefully (status `completed`, the message becomes the run's output). Used when a precondition isn't met but it's not an error. Pass `publish_outbound=False` to send no [results](connectors.md#results) for this completed run. It does not undo connector tool calls the run already made.
 - `AbortTool(result)` — **only** valid inside a `hooks/<agent>.py::before()`. Aborts just *this* tool call, returns `result` to the LLM in place of the real result, and the agent continues. Not for use from inside tool functions.
 - `TransferCall(number)` — voice agents only. Raise from a tool or hook to transfer the caller to an E.164 number listed in the voice connector's transfer numbers. See [agent-yaml.md](agent-yaml.md#voice-llm-agent).
 - Any other unhandled exception → tool call fails, LLM sees the error and may retry or give up.
@@ -239,25 +239,26 @@ async def before(content, context):
 
 Use `content` when you want to **change what the agent sees** — attach a document, prepend customer context, redact PII before reasoning, etc. The two are independent: mutating `content` doesn't change `context["payload"]`, and vice versa.
 
-### Calling an outbound connector from middleware
+### Calling connector tools from code
 
-Set the outbound connector's mode to **Middleware** and call it by its configured name. The default is `send_to_<normalized connector name>`, but it is editable in the Dashboard.
+`connector(key)` from `connic.tools` calls the [agent tools](connectors.md#agent-tools) of any connector in the run's environment, by the connector's key, from middleware, tools, and hooks while a run is active. Await a tool with its arguments as keyword arguments; it returns the system's answer.
 
 ```python
-from connic.tools import send_connector
+from connic.tools import connector
 
 async def after(response, context):
     if context.get("payload", {}).get("priority") == "urgent":
-        await send_connector(
-            "send_to_ops_slack",
-            {"text": response},
-        )
+        await connector("ops-slack").post_message(channel_id="C0123456789", text=response)
     return response
 ```
 
-`send_connector(action_name, payload)` accepts the same connector-owned payload as the agent-tool outbound connector. connic resolves the connector, destination, credentials, transport formatting, and retries server-side; those stored values are not injected into middleware. See [Outbound connector modes](connectors.md#outbound-connector-modes) for every payload schema.
+- Any tool of the connector's type works: the agent doesn't list it, and the connector needs no trigger or result for the agent. Tool names are in each type's section of [connectors.md](connectors.md).
+- connic resolves the connector's credentials, defaults, and formatting server-side; none of them reach the code.
+- Calls skip tool hooks and `approval.tools`, so put any checks in the code.
+- A failure raises an exception with the error and its `code`, such as `The connector <name> is paused`. Calling again after an error is a new call; after `outcome_unknown`, check the system first.
+- Each call is a connector run with `trigger_type: tool`. In deployment tests calls never reach the system: mocks answer them as for the model's calls and they are recorded under `<key>__<tool>`.
 
-Pass `idempotency_key="stable-call-id"` when middleware may retry the same send. Reusing that key within the run returns the existing connector delivery instead of creating another one.
+`send_connector(action_name, payload)` is deprecated: it keeps working until 2027-04-30 for the agents of old middleware outbound links and logs a warning on each run that uses it. Call the type's send tool through `connector(key)` instead, such as `post_message`, `send_email`, or `publish`.
 
 ### Recording external costs on the run
 
@@ -297,7 +298,7 @@ async def cleanup(run, context):
         await release_order(order_id, status=run["status"], error=run["error"])
 ```
 
-- Runs after `after` and output guardrails; sync connectors return the response only after it finishes, and it has 30 seconds.
+- Runs after `after` and output guardrails; connectors that wait for the result return the response only after it finishes, and it has 30 seconds.
 - Exceptions and timeouts in `cleanup` are logged on the run and never change its status.
 - Skipped while the run waits for an approval or a sequential step; it runs when the resumed run ends.
 - Never runs for a run cancelled before it starts, a run that fails or is cancelled while waiting for an approval, or when the agent process stops unexpectedly. Locks should also carry a timestamp so stale ones expire.
@@ -352,7 +353,7 @@ async def before(content, context):
     return content
 ```
 
-On a sync `webhook`, these stops answer HTTP 200 with the message as output. To answer 401 or 403, stop with a JSON message such as `json.dumps({"status": 401, "message": "Missing auth token."})` and set the connector's `http_status_field` to `status` (see [connectors.md](connectors.md)).
+On a `webhook` with `sync: true`, these stops answer HTTP 200 with the message as output. To answer 401 or 403, stop with a JSON message such as `json.dumps({"status": 401, "message": "Missing auth token."})` and set the connector's `http_status_field` to `status` (see [connectors.md](connectors.md)).
 
 ```yaml
 # agents/support-assistant.yaml — gate tools by the permissions hydrated above
@@ -395,7 +396,7 @@ async def after(tool_name: str, params: dict, result, context: dict):
     return result
 ```
 
-Scope: hooks fire for local tools, predefined connic tools, API-spec tools, and tools exposed via `mcp_servers`, whether loaded upfront or found through `discoverable_tools` or `discoverable: true`. For a tool the agent calls through `use_tool`, the hook gets that tool's own name and arguments, never `use_tool`, and `AbortTool`, `StopProcessing`, `approval.tools`, and tool conditions work as for tools loaded upfront. `search_tools` and `use_tool` fire no hooks. For an MCP tool, `tool_name` is the server's tool name, `AbortTool` skips the server call, and `after` receives the raw MCP result dict (`content`, `structuredContent`, `isError`), already validated against the tool's output schema. Returning a dict with a `content` list keeps the MCP format (text, files, `isError`); any other value replaces the result as with local tools.
+Scope: hooks fire for local tools, predefined connic tools, API-spec tools, connector tools (`tool_name` is the `connector:<key>.<tool>` reference), and tools exposed via `mcp_servers`, whether loaded upfront or found through `discoverable_tools` or `discoverable: true`. For a tool the agent calls through `use_tool`, the hook gets that tool's own name and arguments, never `use_tool`, and `AbortTool`, `StopProcessing`, `approval.tools`, and tool conditions work as for tools loaded upfront. `search_tools` and `use_tool` fire no hooks. For an MCP tool, `tool_name` is the server's tool name, `AbortTool` skips the server call, and `after` receives the raw MCP result dict (`content`, `structuredContent`, `isError`), already validated against the tool's output schema. Returning a dict with a `content` list keeps the MCP format (text, files, `isError`); any other value replaces the result as with local tools.
 
 Both hook phases may be synchronous or asynchronous and may omit `context`. `before` can return a dict whose keys are merged into the original tool parameters; returning `None` leaves the parameters unchanged. To remove or rename a parameter, return `ReplaceParams(params)` (`from connic import ReplaceParams`): its dict replaces all parameters. For `tools/` functions and API-spec tools, connic checks the parameters against the tool's schema after `before`, so a hook can rename a required parameter. `after` returns the value passed back to the LLM; returning `None` preserves the original result. `AbortTool` skips execution but marks that tool trace as an error. An ordinary hook exception fails the tool call and is returned to the LLM.
 

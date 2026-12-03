@@ -35,6 +35,7 @@ tools:                              # max 200 combined with generated approval.i
   - retrieval_query                # predefined connic tool
   - trigger_agent                   # predefined: call another agent
   - premium.refund: context.tier == 'pro'   # conditional tool — context.* or input.*
+  - connector:acme-jira.get_issue   # tool of the connector with key acme-jira; the model sees acme-jira__get_issue
 
 discoverable_tools:                 # indexed for on-demand search, not loaded upfront
   - rare_tools.*                    # auto-injects `search_tools` + `use_tool` into the agent
@@ -104,7 +105,7 @@ context_compression:                # LLM agents only; omitted = compression off
 
 sandbox:                            # LLM agents only; adds the run_code tool (sandboxed Python)
   enabled: true                     # default true when block is present
-  tool_code_mode: true              # default false; tools become functions inside run_code; not for voice agents
+  tool_code_mode: true              # default false; exposes compatible tools in run_code; unavailable for voice agents
 
 concurrency:
   key: process_id                   # dot-path into the raw trigger payload
@@ -115,6 +116,7 @@ approval:
     - charge_customer
     - admin.delete: context.role == 'admin'    # conditions use param.* or context.*
     - refund: param.amount > 50                # `param.*` references the tool's arguments
+    - connector:acme-jira.transition_issue     # a connector tool, by its connector: reference
   inputs:                                      # LLM agents only; generated human-input tools
     - get_mfa:
         prompt: Use this tool when authentication requires an MFA code.
@@ -242,7 +244,7 @@ Use connic connectors to answer or place phone calls with a deployed voice agent
 
 An incoming call starts the run with `call_id` (the provider's call identifier), `from`, `to`, `provider` (the voice connector that received the call), and `caller_name` and `forwarded_from` when the provider sends them. Twilio and Telnyx also include `raw`, the provider's complete incoming-call request. What each provider sends is in [connectors.md](connectors.md). Middleware reads it from `context["payload"]` and tools through their `context` parameter, and the model receives it as the first message unless `before` middleware replaces it. To give callers different tools by identity, look the caller up in `before` middleware, store the result in `context`, and gate tools with conditional tools. An outgoing call keeps its run's own input: context has no call ID or phone numbers, and `context["connector_id"]` is the connector that started the run, not the voice connector, so put what the agent needs in the run input. One call is one run, so the agent's `timeout`, capped by the plan's run timeout (60 minutes on Pro), is the maximum call length. Each agent reply counts toward `max_iterations`; replies that only go back on hold don't.
 
-To transfer a caller, raise `TransferCall("+4930123456789")` (from `connic`) in a tool or tool hook. Speech already playing finishes first; the number must be one of the voice connector's transfer numbers, otherwise the tool call returns an error. Keep any conditions for the transfer in the tool. The Playground shows the number instead of dialing it. If the transfer number doesn't answer, the call ends; the connector's fallback number covers only incoming calls in sync mode, never transfers or outgoing calls. The transfer ends the run normally, so `after` middleware still runs; the tool's trace step shows the number, but `context` does not record it. If `after` needs to know, set a key such as `context["transferred_to"]` in the tool before raising.
+To transfer a caller, raise `TransferCall("+4930123456789")` (from `connic`) in a tool or tool hook. Speech already playing finishes first; the number must be one of the voice connector's transfer numbers, otherwise the tool call returns an error. Keep any conditions for the transfer in the tool. The Playground shows the number instead of dialing it. If the transfer number doesn't answer, the call ends; the fallback number of the voice connector's trigger covers only incoming calls, never transfers or outgoing calls. The transfer ends the run normally, so `after` middleware still runs; the tool's trace step shows the number, but `context` does not record it. If `after` needs to know, set a key such as `context["transferred_to"]` in the tool before raising.
 
 `voice_config.keypad` maps keys (`0`-`9`, `*`, `#`) to tool refs that are also listed in `tools`; quote the keys in YAML. A key press runs the tool without a model turn, at any point in the call, so the tool cannot have required parameters. A keypad tool that raises `TransferCall` stops current speech and transfers immediately.
 
@@ -300,7 +302,7 @@ tool_name: calculator.calculate_tax
 
 Use a tool agent when a connector or sequential pipeline should run deterministic Python without a reasoning step. Common cases:
 
-- **Non-LLM Kafka / SQS / webhook consumers.** Link an inbound connector to a `tool`-type agent and its normalized payload is passed to the Python function. Runs retain logs, configured retries, and judges.
+- **Non-LLM Kafka / SQS / webhook consumers.** Add a `tool`-type agent as a connector's trigger and its normalized payload is passed to the Python function. Runs retain logs, configured retries, and judges.
 - **Deterministic transforms and routing.** Parsers, validators, fan-out logic, ETL steps — anything where you know exactly what code should run.
 - **Pre/post pipeline stages in a `sequential` agent.** Use tool agents as the deterministic stages around an LLM stage in a sequential pipeline.
 
@@ -343,6 +345,9 @@ tools:
   - admin.nuke: context.role == 'admin'      # conditional — only available when expr is true
   - web_search: input.internet_enabled       # conditional on payload field
   - alerts.page: context.urgent              # truthy check on a context value
+  - connector:support-bot.get_chat           # a tool of the connector with key support-bot
+  - connector:acme-jira.*                    # every tool of that connector
+  - connector:support-bot.delete_message: context.user.role == 'admin'
 ```
 
 **Tool conditions** use connic's restricted expression language with `context.*` and `input.*` accessors. Comparisons are `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`, `is`, and `is not`; combine or group them with `and`, `or`, `not`, and parentheses. Dot access, subscripts, and string/number/boolean/null and list/tuple/set/object literals are allowed. A bare accessor is a truthy check. Syntax errors fail validation. During a run, a missing field, unsupported operation, or other evaluation error makes the condition false rather than exposing the tool. Expressions are limited to 2,000 characters; calls, imports, arithmetic, assignments, private attributes, and roots other than `context` and `input` are not allowed.
@@ -353,9 +358,13 @@ A tool cannot appear in both the unconditional list and a conditional entry — 
 
 Every exact tool reference must resolve. A wildcard without a dot matches predefined tool names, so `db_*` expands to every predefined database tool. Every wildcard must match at least one eligible tool; a zero-match wildcard fails deployment rather than silently producing an empty set.
 
-An agent can expose at most 200 tools. Each function a `tools` entry resolves to counts once: `billing.*` counts every sync or async function defined in `tools/billing.py` whose name does not start with `_`, but not functions imported into that file, and a predefined or `api:` wildcard counts every tool it matches (`web_browser_*` is 15). Generated `approval.inputs` tools count, and so do `search_tools` and `use_tool` once any tool is discoverable. `discoverable_tools`, MCP server tools, and agent-tool outbound connectors don't count. `connic lint` reports an agent over the limit, and `connic test`, `connic dev`, and deploys reject it. For larger sets, move rarely used tools to `discoverable_tools`.
+An agent can expose at most 200 tools. Each function a `tools` entry resolves to counts once: `billing.*` counts every sync or async function defined in `tools/billing.py` whose name does not start with `_`, but not functions imported into that file, and a predefined or `api:` wildcard counts every tool it matches (`web_browser_*` is 15). A `connector:` reference counts each connector tool it matches. Generated `approval.inputs` tools count, and so do `search_tools` and `use_tool` once any tool is discoverable. `discoverable_tools` and MCP server tools don't count. `connic lint` reports an agent over the limit, and `connic test`, `connic dev`, and deploys reject it. For larger sets, move rarely used tools to `discoverable_tools`.
 
 Use `discoverable_tools` for tools the agent should find by natural-language search instead of loading upfront. It accepts the same exact references, wildcards, and conditions as `tools`. When any local or MCP tools are discoverable, connic provides `search_tools` and `use_tool` automatically; do not list them yourself. A function cannot appear in both `tools` and `discoverable_tools`, and exposed function names must be unique across both lists. A tool whose condition is false for the run doesn't show up in `search_tools` and can't be called. Tool hooks and `approval.tools` treat a discovered tool like one in `tools`; hooks see the tool's own name, not `use_tool`. `search_tools` matches the words of the query against tool names and descriptions, so descriptions must use the language the agent works in. Finding a tool takes an extra model step before the call. Keep frequently used tools in `tools` and reserve discovery for large, rarely used sets.
+
+### Connector tools
+
+`connector:<key>.<tool>` references a tool of the connector with that key in the agent's environment, such as `connector:acme-jira.transition_issue`; the tool names are in each type's section of [connectors.md](connectors.md#agent-tools). `connector:<key>.*` takes every tool of the connector and `connector:<key>.get_*` the matching ones. They work in `tools` and `discoverable_tools`, with conditions like any tool, and need no trigger or result on the connector. The model sees `<key>__<tool>` (at most 64 characters, so long keys fail). Every key must belong to a connector of the environment: `connic lint` checks the files in `connectors/` and their tool names and warns about other keys, and the deploy checks every key against the target environment. Guard them in `approval.tools` and tool hooks by the `connector:<key>.<tool>` reference.
 
 ### Full predefined-tool list
 
@@ -426,7 +435,7 @@ Active sessions can be viewed and deleted in the dashboard under **Storage > Ses
 
 `sandbox` gives an LLM agent the `run_code` tool. The model writes Python 3.14 code; the result is the value of the last expression plus printed output. The sandbox has the standard library modules asyncio, base64, bisect, collections, copy, csv, dataclasses, datetime, decimal, functools, hashlib, itertools, json, math, random, re, statistics, time, typing and unicodedata, and no io module (csv reads `text.splitlines()`). It has no network, file system, environment variables or other packages. Variables persist across `run_code` calls within one run. Each call allows 30 seconds of execution (excluding tool waits), 256 MiB of memory, 100,000 bytes of printed output and 100 tool calls. The result and printed output together can use up to 100,000 characters as JSON.
 
-File tools listed under `tools` are also async functions in `run_code` unless configured under `approval.tools`. Call them with keyword arguments. `file_read` returns `{"file": metadata, "content": bytes}`. `file_write` accepts text, bytes, or a run attachment via `input_file`. Access rules apply to both sandbox and direct calls.
+File tools listed under `tools` remain directly callable. They are also async functions in `run_code` unless configured under `approval.tools`. Call them with keyword arguments. `file_read` returns `{"file": metadata, "content": bytes}`. `file_write` accepts text, bytes, or a run attachment via `input_file`. Access rules apply to both sandbox and direct calls.
 
 `tool_code_mode: true` moves the agent's other tools into `run_code` as async functions with Python signatures built from their parameter schemas and return annotations, so the model fetches, filters and aggregates in one step and only the answer reaches the model. Use it for agents whose tasks chain several tool calls or handle large tool results; for agents that make one call per task it adds nothing. Calls from code run tool hooks, access rules and test mocks, and show in the trace under the `run_code` span. Tools in `approval.tools` or `approval.inputs`, MCP tools with an app UI, `app_publish`/`app_preview`, MCP connect-link tools and `web_browser_*` stay direct tools. For discoverable tools, call `search_tools` first. Invoke matches with a signature in `run_code` and other matches with `use_tool`. A tool named `run_code` collides with the sandbox and fails validation.
 
@@ -478,6 +487,8 @@ approval:
 ```
 
 The run pauses at the gated tool call until a reviewer approves or rejects in **Dashboard → Approvals**. Approval conditions use `param.*` (the tool's arguments) and `context.*`; `input.*` is **not** valid here (unlike tool conditions in `tools:`). If a condition cannot be evaluated because a parameter or context value is missing, connic fails safe and requires approval.
+
+Connector tools are gated by their reference, such as `connector:acme-jira.transition_issue`, one entry per tool (no wildcards); `param.*` reads the call's arguments. Gate every connector tool whose kind is `write`. Tool hooks also run around connector tools, with that reference as `tool_name`. Calls from code through `connector(key)` skip approvals and hooks.
 
 `approval.inputs` is available only on LLM agents. Each entry creates a tool that pauses for required human text and returns that text to the agent; no Python function or top-level `tools` entry is needed. Input-tool names must be unique ASCII identifiers of at most 64 characters, cannot be `search_tools` or `use_tool`, and cannot collide with `tools`, `discoverable_tools`, or `approval.tools`. Generated input tools count toward the 200-tool limit. `params` names must be unique ASCII identifiers, cannot be Python keywords or `context`, and use `str`, `int`, `float`, or `bool`; every declared parameter is required. `sensitive: true` masks the field and protects the response in storage and logs while still returning it to the model.
 

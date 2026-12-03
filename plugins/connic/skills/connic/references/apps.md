@@ -128,9 +128,10 @@ Reserved paths on every app host:
 ```yaml
 # connectors/support-chat.yaml
 type: webhook
-mode: sync            # apps call sync webhook or websocket connectors
+config:
+  sync: true          # apps call webhooks that wait for the result, or websocket connectors
 apps_only: true
-agents: [support-assistant]
+triggers: [support-assistant]
 ```
 
 ```js
@@ -139,10 +140,10 @@ const response = await fetch("/_connic/c/support-chat", {
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ message: "Where is my order?" }),
 });
-const { result } = await response.json(); // the sync webhook response
+const { result } = await response.json(); // the webhook's response with sync: true
 ```
 
-- `apps_only: true` is a top-level connector field for sync `webhook` and `websocket` connectors. Such a connector accepts only requests connic forwards from the apps that list it; its secret and **Require Authentication** no longer apply.
+- `apps_only: true` is a top-level connector field for `webhook` connectors with `config.sync: true` and `websocket` connectors. Such a connector accepts only requests connic forwards from the apps that list it; its secret and **Require Authentication** no longer apply.
 - Calls must come from the app's own pages: a request with another `Origin` or a cross-site `Sec-Fetch-Site` gets 403 `{"error": "Only same-origin requests are allowed"}`, and a WebSocket handshake must carry the app's `Origin`.
 - A connector listed by an app must be deployed to every environment the app is; lint reports a mismatch.
 - WebSocket: ``new WebSocket(`wss://${location.host}/_connic/c/support-chat`)``, with the [websocket message protocol](connectors.md#websocket). An optional last segment, `/_connic/c/<key>/<connection id>`, names the connection; IDs are per end user. A new connection with the ID of an open one replaces it (the older gets `CONNECTION_REPLACED`, close 4009), and answers the visitor missed while disconnected arrive once they reconnect with that ID, e.g. after a phone locks. Keep one ID per tab and see [reconnect](connectors.md#websocket).
@@ -340,7 +341,7 @@ Anyone who opens a public app can call its connectors, and every call starts a r
 - Set the connector's `rate_limit` (`total` and `per_ip`; see [connectors.md](connectors.md)).
 - Add a challenge widget from a bot-protection service to the page and send its token with each request, for example in an `x-challenge-token` header. Verify the token in the agent's middleware with the service's server-side verification API, keeping its secret in Variables, and stop the run when it fails.
 - Add the service's script and frame origins to `content_security_policy`; the default policy only allows the app's own origin.
-- Challenge tokens are usually single-use, so prefer a sync webhook connector with a fresh token per request; on a WebSocket every message is its own run.
+- Challenge tokens are usually single-use, so prefer a webhook connector with `sync: true` and a fresh token per request; on a WebSocket every message is its own run.
 
 ```python
 # middleware/support-assistant.py (requirements.txt: httpx)

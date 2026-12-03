@@ -15,7 +15,7 @@ Use this when moving an existing codebase to connic: a prototype, a set of scrip
 
 connic hosts the agent side: model calls, tools, triggers, schedules, and the state agents read and write. Two things stay where they are and call connic through connectors:
 
-- **A frontend** (web pages, mobile app) calls a `webhook` (Sync) or `websocket` connector. A browser must never hold the connector secret: turn **Require Authentication** off and verify an end-user token in `middleware/<agent>.py::before` ([pattern](tools-and-python.md#end-user-authentication-and-per-run-permissions)), or call through the app's own backend.
+- **A frontend** (web pages, mobile app) calls a `webhook` (`sync: true`) or `websocket` connector. A browser must never hold the connector secret: turn **Require Authentication** off and verify an end-user token in `middleware/<agent>.py::before` ([pattern](tools-and-python.md#end-user-authentication-and-per-run-permissions)), or call through the app's own backend.
 - **Systems of record** that other software also uses (the company database, CRM, internal APIs) stay and are reached from custom tools.
 
 Everything the app owns moves.
@@ -56,13 +56,13 @@ The left column is what to look for in the source; the right column is what repl
 
 | In the source | On connic |
 | --- | --- |
-| HTTP route that calls a model (FastAPI, Flask, Express, Next.js API route) | `webhook` connector: Sync (5-minute limit) or Inbound (fire-and-forget) |
+| HTTP route that calls a model (FastAPI, Flask, Express, Next.js API route) | `webhook` connector: `sync: true` waits for the result (5-minute limit), the default returns right away |
 | Streaming chat endpoint (SSE, WebSocket server) | `websocket` connector with streaming |
 | Telegram, Slack, or email handlers (IMAP polling, SMTP replies) | `telegram`, `slack`, or `email` connector |
 | SMS or WhatsApp webhook handler | `twilio_messaging` or `telnyx_messaging` connector |
 | Phone-call handling (media streams, speech-to-text and text-to-speech glue) | Voice agent (`voice_config`) with a `twilio` or `telnyx` connector |
 | Stripe webhook handler | `stripe` connector |
-| Kafka or SQS consumer script, function triggered by S3 events | `kafka`, `sqs`, or `s3` connector; link a [`tool` agent](agent-yaml.md#tool-agent) when no model is needed |
+| Kafka or SQS consumer script, function triggered by S3 events | `kafka`, `sqs`, or `s3` connector; make a [`tool` agent](agent-yaml.md#tool-agent) its trigger when no model is needed |
 | GitHub webhook | `github` connector |
 | Discord bot | `webhook` connector with a forwarder, an MCP server, or a custom tool (no native connector) |
 | The app exposes its agent as an MCP server | `mcp` connector |
@@ -75,7 +75,7 @@ The left column is what to look for in the source; the right column is what repl
 | `schedule`, APScheduler, `node-cron`, crontab, scheduled CI jobs, `while True` loops with `sleep` | `cron` connector (UTC) |
 | Delayed job, `setTimeout`, Celery `countdown` or `eta`, "remind in 3 days" | `trigger_agent_at` (up to 30 days; beyond that, a cron connector with self-rescheduling) |
 | Internal job queue (Celery, RQ, BullMQ) passing work to the next step | `trigger_agent` with `wait_for_response=False` |
-| Queue shared with other systems | `kafka` or `sqs` connector, inbound and outbound |
+| Queue shared with other systems | `kafka` or `sqs` connector with triggers, results, or both |
 | Per-user locks, one job per customer at a time, debouncing | `concurrency.key` with `on_conflict: queue` or `coalesce` |
 | Polling a table for new rows | If the store moved: call `trigger_agent` from the tool that writes the row. If it stayed in Postgres: `postgres` connector |
 
@@ -109,9 +109,9 @@ The left column is what to look for in the source; the right column is what repl
 
 | In the source | On connic |
 | --- | --- |
-| Sending email | `email` outbound connector |
-| Posting to Slack, Telegram, SMS, or WhatsApp | Outbound connector (automatic, agent-tool, or middleware) |
-| POSTing results to another service | `webhook` outbound connector, or a Kafka or SQS outbound connector |
+| Sending email | `email` connector: a result for every run, or its `send_email` tool |
+| Posting to Slack, Telegram, SMS, or WhatsApp | The type's connector: a result for every run, or its send tool (`connector:<key>.post_message`, `send_message`) when the agent decides |
+| POSTing results to another service | `webhook` connector with a result, or a Kafka or SQS connector with a result |
 | Web search API client | `web_search` |
 | Scraping (requests with BeautifulSoup, Playwright, Selenium) | `web_read_page`, `web_browser_*` |
 | Public REST API with an OpenAPI spec | API spec tools |
@@ -163,11 +163,11 @@ A FastAPI app: `POST /chat` calls a model and keeps history in SQLite, with a `t
 
 | Source | connic |
 | --- | --- |
-| `POST /chat` | `connectors/chat.yaml` (webhook, Sync) linked to `agents/assistant.yaml` |
+| `POST /chat` | `connectors/chat.yaml` (webhook, `sync: true`) with `agents/assistant.yaml` as its trigger |
 | `messages` table | `session` with `key: input.conversation_id` on `assistant` for the model's memory; if the frontend lists past chats, also a `conversations` collection written in `after` middleware |
 | `tickets` table | Database collection `tickets`, `tools/tickets.py` with `find_open_tickets` and `create_ticket`, imported once per environment |
-| APScheduler nightly job | `connectors/nightly-digest.yaml` (cron, UTC) linked to `agents/digest.yaml` |
-| Slack webhook post | Slack outbound connector on `digest`, created in the dashboard |
+| APScheduler nightly job | `connectors/nightly-digest.yaml` (cron, UTC) with `agents/digest.yaml` as its trigger |
+| Slack webhook post | Slack connector with `digest` as a result, created in the dashboard |
 | Chroma index and chunking code | Retrieval namespace `docs`, `tools/docs.py::search_docs` wrapping `retrieval_query`, source files uploaded again |
 | Model key in `.env` | A `connic/*` model, or BYOK in **Project Settings** |
 | FastAPI, uvicorn, APScheduler, chromadb, the SQLite file, Dockerfile | Dropped |
