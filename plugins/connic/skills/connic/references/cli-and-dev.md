@@ -11,7 +11,7 @@ The CLI ships with `connic-composer-sdk`. Install with `pip install connic-compo
 | `connic update [--check|--sdk|--skill|--enable-reminders]` | Check for or install available SDK and skill updates, or enable automatic reminders. |
 | `connic login` | Browser approval: prints a link, opens it, and waits until the user approves and picks the project; then writes `.connic` (api_key + project_id) into the current directory. Needs no stdin. `--token <project_id>:<api_key>` skips the browser for CI. |
 | `connic lint` | Validate YAML, tool references, schemas, middleware/hooks discovery, `connectors/*.yaml`, `apps/*.yaml`, and `tests/` suites — locally, no upload. |
-| `connic tools` | List the custom Python tools discovered in the current project. |
+| `connic tools` | List custom Python tools and tools for connectors in `connectors/`. |
 | `connic dev` | Choose a reusable named cloud dev environment or a quick test with Up/Down and Enter. A reusable environment is selected by default; a valid saved preference comes first. Sync local files and hot-reload on save; build apps locally. |
 | `connic test` | Run declarative test suites from `tests/` against an environment. `--env <id>` picks the environment; `--filter <substring>` runs a subset; `--coverage` runs a static no-network coverage report; `--json` emits machine-readable output. |
 | `connic deploy` | Deploy current files to a connic environment. Refuses to run if the project is connected to a Git repo (use `git push` in that case). |
