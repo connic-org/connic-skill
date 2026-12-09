@@ -75,6 +75,8 @@ Shape rules:
 - The receiving agent keeps every non-`files` key at the top level of `context["payload"]`.
 - The receiving LLM sees the payload with only `files` removed. A `{message, files}` payload renders as the plain `message` string; any richer shape is JSON-serialised, so structured fields like `mode`, `data_points`, or `customer_id` are visible to the model.
 
+The parent run's trace lists each inline file's MIME type, size, and name if supplied. The triggered agent receives the file contents.
+
 Base64 increases payload size. For large files, pass a reference such as a presigned S3 URL, Retrieval `entry_id`, or project-database document ID and let the receiving agent fetch the binary through a tool.
 
 ### `trigger_agent_at(agent_name, payload, delay=None, unix_timestamp=None)`

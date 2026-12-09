@@ -575,6 +575,8 @@ Full setup: [Telnyx Voice documentation](https://connic.co/docs/v1/connectors/te
 
 Telegram bot. One connector per bot has triggers; it can also send results, and connectors without triggers can send to the same bot. The bot token belongs on a Telegram Connection. While the connector has triggers, connic sets the bot's webhook to the connector, replacing a non-connic webhook and writing the previous URL to the connector logs and the project audit log; removing the last trigger removes it.
 
+If Telegram rejects the bot token on three consecutive attempts to add missing update types to the webhook, connic pauses the connector. Replace the token on the Connection, then select **Resume** in the connector details.
+
 - **Triggers**: `allowed_user_ids` (optional, numeric Telegram user IDs) limits who the bot responds to. `message`, `edited_message`, `callback_query`, and `chat_join_request` updates start runs.
 
   Payload shape:
@@ -640,7 +642,7 @@ Run details show the conversation transcript when transcription is available, to
 
 ## sip voice
 
-SIP Voice answers and places calls through a SIP phone system or provider. It uses no saved Connection. `config.setup: register` uses the phone system's `server`, `username`, and `password`; `auth_username` is optional when authentication uses a different username. For incoming calls, connic signs in like a phone. For outgoing calls, it authenticates each call without keeping the line signed in. The password must use ASCII without spaces or semicolons. Choose `config.setup: trunk` for the phone system to send calls to connic using the generated SIP address, username, and password shown on the connector. These credentials stay the same when the connector is edited. `server` is required for outgoing calls with either setup.
+SIP Voice answers and places calls through a SIP phone system or provider. It uses no saved Connection. `config.setup: register` uses the phone system's `server`, `username`, and `password`; `auth_username` is optional when authentication uses a different username. For incoming calls, connic signs in like a phone. For outgoing calls, it authenticates each call without keeping the line signed in. The password must use ASCII without spaces or semicolons. Choose `config.setup: trunk` for the phone system to send calls to connic using the generated SIP address, username, and password shown on the connector. These credentials stay the same when the connector is edited. `server` is required for outgoing calls with either setup and must resolve to a public address.
 
 `transport` is `tls` (default), `tcp`, or `udp`; `port` defaults to 5061 for TLS and 5060 otherwise. `media_encryption` is `srtp` (default) or `none`. `codecs` is `g722,alaw,ulaw` (default, G.722 first) or `alaw,ulaw` (G.711 only). Optional `caller_id` sets the number or extension outgoing calls come from. Transfers require the phone system to allow them.
 
