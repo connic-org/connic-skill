@@ -71,6 +71,7 @@ If connic MCP tools are unavailable, continue with project files and this skill'
 ## Troubleshooting
 
 - **Authorization required:** reconnect the server and complete OAuth in the browser.
+- **Account or network blocked** (`account_disabled` or `network_blocked`, HTTP 403). Retry later for a network block. If the block seems mistaken, contact support@connic.co.
 - **Permission denied:** review the authorization's selected permissions, the user's live project role, its project/environment boundary, and any MFA policy. All-access authorizations include every eligible capability. Do not work around a denial with `.connic` credentials.
 - **Resource not found:** verify the resource is in the authorized project and environment; intentionally cross-scoped resources may appear unavailable.
 - **Write tool unavailable:** if the authorization is read-only, reconnect and enable write access during consent. If writes are already enabled, edit the authorization under **API Keys & MCP Auth** and select the required write action, or turn on **Allow all write actions**.
