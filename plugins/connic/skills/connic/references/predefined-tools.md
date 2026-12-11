@@ -325,6 +325,8 @@ Share links: a link works until the environment's share link lifetime ends (`fil
 
 The `retrieval/` folder holds the files Retrieval keeps for its entries (see [Kept files and share links](#kept-files-and-share-links)). Retrieval manages it: file tools can list and read its files, but `file_write`, `file_update`, and `file_delete` fail there. The `apps/` folder works the same way for the copies of published app instances (see [Apps](#apps)).
 
+Run attachments are kept in the read-only `inputs/` folder. The stored run input gives their paths, such as `inputs/<run ID>/1-invoice.pdf`. Deleting the run removes those files.
+
 Every file carries system fields (`_path`, `_folder`, `_name`, `_mime_type`, `_size`, `_source`, `_agent`, `_run_id`, `_session_id`, `_id`, `_created_at`, `_updated_at`) plus custom metadata. Filters use the `db_find` operators on both. Custom metadata keys must not start with `_`.
 
 ```python
