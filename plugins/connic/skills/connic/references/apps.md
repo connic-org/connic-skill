@@ -40,6 +40,7 @@ connectors: [support-chat]          # apps_only connectors the browser may call
 domain: portal.example.com          # optional active custom domain of the project
 embed:                              # optional; sites that may show the app in an iframe
   origins: [https://app.example.com, https://*.example.com]
+allowed_ips: [203.0.113.0/24]       # optional; networks that may open the app
 lookups:                            # documents resolved once per request
   member:
     collection: members
@@ -85,8 +86,9 @@ dev:                                # connic dev environments the list doesn't n
 | `content_security_policy` | One line, up to 4,000 characters; replaces the default policy. |
 | `instances_only` | `true` serves only the instances agents publish; every other page answers 404. See [Instances](#instances-published-by-agents). |
 | `embed.origins` | Up to 20 origins that may frame the app: `https://host[:port]`, `https://*.example.com`, or `http://localhost`, `http://127.0.0.1`, `http://<name>.localhost`. Omit `embed` to manage them in the dashboard. See [Embedding](#embedding-and-embed-links). |
+| `allowed_ips` | Up to 100 IPv4 or IPv6 addresses and CIDR ranges (`203.0.113.0/24`, `2001:db8::/48`); a single address becomes `/32` or `/128`, and a range with host bits set fails. Visitors from other addresses get 403 on every page, file, data API call, and connector call. Omit it to manage the list in the dashboard (`update_app` `allowed_ips`). |
 | `lookups`, `access` | See [Access rules](#access-rules). |
-| `environments` | Environment names, matched exactly; a name that doesn't exist fails the deploy. An override replaces the whole top-level value of `name`, `auth`, `connectors`, `domain`, `content_security_policy`, `embed`, `lookups`, or `access`; `null` removes a top-level `domain`, `content_security_policy`, `lookups`, or `access`. `build` and `instances_only` are the same everywhere. |
+| `environments` | Environment names, matched exactly; a name that doesn't exist fails the deploy. An override replaces the whole top-level value of `name`, `auth`, `connectors`, `domain`, `content_security_policy`, `embed`, `allowed_ips`, `lookups`, or `access`; `null` removes a top-level `domain`, `content_security_policy`, `lookups`, or `access`. `build` and `instances_only` are the same everywhere. |
 | `dev` | Same fields as an override, for every `connic dev` environment that `environments` doesn't name (quick tests included). With `environments`, those get the app only when `dev` is set; `dev: {}` keeps the top of the file. Dev environments have their own Variables (quick tests start without any), so put Variable-based sign-in overrides and `domain: null` here. |
 
 `${VAR}` works only in `domain` and in `auth.issuer`, `auth.client_id`, and `auth.client_secret`, resolved at deploy from the target environment's Variables; `client_secret` must be a variable.
