@@ -152,7 +152,7 @@ Automated evaluators score completed runs for correctness, helpfulness, safety, 
 - Triggers: automatic on every run, automatic on a sample (configurable rate), or manual.
 - Filter expressions over `input.*`, `output.*`, and `context.*` let you grade only matching runs. The judge receives the run's status, input, output, error, public context, token usage, and up to 100 recent trace spans. It receives the agent's system prompt only when **Include agent system prompt** is enabled. Its overall score is the sum of independently scored criteria.
 - Each completed judge evaluation consumes one additional Project-credit run unit; a failed evaluation consumes zero judge run units.
-- Score alerts use a configurable rolling window (last 10 completed evaluations by default) and fire only when the average crosses from at/above the threshold to below it. They can fire again after recovery and a later drop.
+- Average scores and score alerts use completed evaluations with the judge’s current scoring settings. Project owners and members with `judges.view` can receive score alerts. Alerts use a configurable rolling window (last 10 completed evaluations by default) and fire only when the average crosses from at/above the threshold to below it. They can fire again after recovery and a later drop.
 
 ## Approvals
 

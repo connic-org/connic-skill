@@ -77,6 +77,13 @@
       "prompt": "My connic app is public. Visitors should see and edit only the `notes` documents they created themselves, and nobody may delete notes from the browser. Write the access rules.",
       "expected_output": "Adds `access.database.notes` to `apps/<key>.yaml` with `read` and `update` rules that compare a stored owner field with `user.id` (for example `doc.owner_id == user.id`), an `insert` rule, and `set: {owner_id: user.id}` so connic writes the owner on insert and rejects updates to it. Omits `delete` because a missing operation is denied. Explains that on a public app `user.id` is a per-app ID derived from a visitor cookie (`signed_in` false, `email` null), so ownership ends when cookies are cleared, and that rules on `user.email` never match public visitors. Does not compare two `doc` fields or `doc` with `new`, use function calls, or use `doc._id`.",
       "files": []
+    },
+    {
+      "id": 11,
+      "name": "regression-test-from-run",
+      "prompt": "My support agent issued a refund when someone only asked about shipping. Use the connected connic MCP to inspect run 6ab3198e-422e-405a-84fa-5889ac47d6fb and add a regression test to this project. The shipping lookup is fine but the refund tool must never run for this request.",
+      "expected_output": "Reads the authorized run with get_run, checks the local agent and existing tests, and adds a case with synthetic shipping data. Uses the actual refund tool reference in expected_no_tool_calls and isolates side effects. Does not copy customer details, rerun the incident, or deploy.",
+      "files": []
     }
   ]
 }

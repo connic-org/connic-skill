@@ -88,7 +88,7 @@ dev:                                # connic dev environments the list doesn't n
 | `embed.origins` | Up to 20 origins that may frame the app: `https://host[:port]`, `https://*.example.com`, or `http://localhost`, `http://127.0.0.1`, `http://<name>.localhost`. Omit `embed` to manage them in the dashboard. See [Embedding](#embedding-and-embed-links). |
 | `allowed_ips` | Up to 100 IPv4 or IPv6 addresses and CIDR ranges (`203.0.113.0/24`, `2001:db8::/48`); a single address becomes `/32` or `/128`, and a range with host bits set fails. Visitors from other addresses get 403 on every page, file, data API call, and connector call. Omit it to manage the list in the dashboard (`update_app` `allowed_ips`). |
 | `lookups`, `access` | See [Access rules](#access-rules). |
-| `environments` | Environment names, matched exactly; a name that doesn't exist fails the deploy. An override replaces the whole top-level value of `name`, `auth`, `connectors`, `domain`, `content_security_policy`, `embed`, `allowed_ips`, `lookups`, or `access`; `null` removes a top-level `domain`, `content_security_policy`, `lookups`, or `access`. `build` and `instances_only` are the same everywhere. |
+| `environments` | Environment names, matched exactly; a name that doesn't exist fails the deploy. An override replaces the whole top-level value of `name`, `auth`, `connectors`, `domain`, `content_security_policy`, `embed`, `allowed_ips`, `lookups`, or `access`; `null` removes a top-level `domain`, `content_security_policy`, `lookups`, or `access`. Set `allowed_ips: null` to manage the list in the dashboard. The app keeps its current list until you change it. `build` and `instances_only` are the same everywhere. |
 | `dev` | Same fields as an override, for every `connic dev` environment that `environments` doesn't name (quick tests included). With `environments`, those get the app only when `dev` is set; `dev: {}` keeps the top of the file. Dev environments have their own Variables (quick tests start without any), so put Variable-based sign-in overrides and `domain: null` here. |
 
 `${VAR}` works only in `domain` and in `auth.issuer`, `auth.client_id`, and `auth.client_secret`, resolved at deploy from the target environment's Variables; `client_secret` must be a variable.
@@ -392,8 +392,8 @@ auth:
   mode: connic
 ```
 
-- Declare every app the agent lists in `apps/` and include it in the agent's target environment. `connic lint` checks that the declaration exists. `connic plan --env <name>` also checks that the declaration applies to the selected environment.
-- The agent gets the `app_publish` and `app_preview` tools automatically in each run where at least one entry's `condition` holds; `app_publish`'s `app` argument only offers those apps. Don't list either under `tools`.
+- Declare every app the agent lists in `apps/` and include it in the agent's target environment. `connic lint` checks that the declaration exists. `connic plan --env <name>` and the deploy warn when the app isn't deployed to that environment; the agent can't publish to it there.
+- The agent gets the `app_publish` and `app_preview` tools automatically in each run where at least one entry's `condition` holds and its app is deployed to the run's environment; `app_publish`'s `app` argument only offers those apps. Don't list either under `tools`.
 - Flow: the agent writes static files with `file_write` into a folder (with `index.html` at its top), then calls `app_publish(app, folder, instance=None)`. Result: `{"instance", "url", "version", "expires_at", "embed_url"?}`. `embed_url` is there when the entry sets `user` and the context holds one.
 - Publishing again with `instance` replaces all files and keeps the URL; `version` increments. The instance must belong to the same app.
 - `app_preview(instance, full_page=False)` opens a page published in the same run (through its `embed_url` when there is one) in the run's browser and returns `{"instance", "console_messages", "page_errors"}` plus a screenshot: the errors and warnings the page logged, including files its CSP blocked, and uncaught script errors. The agent fixes the files and publishes the same instance again. It counts as browser usage. Prefer it over `web_browser_*` for checking published pages.
@@ -401,7 +401,7 @@ auth:
 - Instance pages load the base build's files by absolute path (`/assets/...`), so put shared components and styles in the app's build and let the agent write only the page. The default CSP keeps instance pages on the app's own host.
 - Lifetime: kept until deleted, or `max_age_days` after the first publish (republishing doesn't extend it). Instances outlive their run and session. Deleting one removes its files and ends its embed links. Retired apps stop serving their instances; deleting the environment deletes them.
 - No limit on the number of instances. A copy of each instance's files lives in Files under `apps/<key>/<instance id>/` and counts as Files storage; agents and Files can read `apps/` but never write, move, or delete there.
-- Custom code: `from connic.tools import app_publish` works for apps listed under `apps`, same arguments and result.
+- Custom code: `from connic.tools import app_publish` takes the same arguments and returns the same result. The app must be listed under `apps` and deployed in the run's environment. The entry's `condition` only controls which apps the model sees.
 
 ## Embedding and embed links
 
@@ -412,7 +412,7 @@ auth:
 - The session lives in the `__Host-connic_app_embed` cookie (`SameSite=None; Partitioned`). Browsers that refuse cookies in iframes get an "Open in new tab" page.
 - Ways to create one:
   - Agent: `user: context.<path>` on the `apps` entry; `app_publish` returns `embed_url`. The user always comes from the context, never from the model.
-  - Custom code: `from connic.tools import app_embed_link`; `await app_embed_link(app, user, instance=None, expires_in_days=None)` returns `{"url", "expires_at"}` for apps listed under `apps`.
+  - Custom code: `from connic.tools import app_embed_link`; `await app_embed_link(app, user, instance=None, expires_in_days=None)` returns `{"url", "expires_at"}` for apps listed under `apps` and deployed in the run's environment.
   - Backend: `POST /v1/projects/{project_id}/apps/{app_id}/embed-links` with an API key that has `apps.embed`; body `{"user": {...}, "instance_id"?, "expires_in_days"?}`; returns `{"id", "url", "expires_at"}`. `GET` on the same path lists links (`apps.view`, optional `?instance_id=`); `DELETE .../embed-links/{link_id}` revokes (`apps.embed`).
   - connic MCP: `create_app_embed_link`, `list_app_embed_links`, `revoke_app_embed_link`.
 - A link signs in whoever holds it: create it when it's shown and keep `expires_in_days` short for whole-app links.

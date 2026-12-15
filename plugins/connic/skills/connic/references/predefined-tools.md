@@ -455,13 +455,13 @@ Errors are returned in `error`. If an action returns `outcome_unknown`, observe 
 
 ## Apps
 
-`app_publish` and `app_preview` are never listed under `tools:`. An LLM agent gets them in every run where one of its `apps:` entries applies (see [agent-yaml.md](agent-yaml.md) and [apps.md](apps.md#instances-published-by-agents)).
+`app_publish` and `app_preview` are never listed under `tools:`. An LLM agent gets them in every run where an `apps:` entry matches and its app is deployed in the run's environment (see [agent-yaml.md](agent-yaml.md) and [apps.md](apps.md#instances-published-by-agents)).
 
 - `app_publish(app, folder, instance=None)` publishes the static files in a Files folder (with `index.html` at its top) as an instance of the app at `https://<app host>/i/<instance id>/`, or replaces the files of `instance` and keeps its URL. Returns `{"instance", "url", "version", "expires_at", "embed_url"?}`; `embed_url` comes when the entry sets `user` and the context holds one. The model only sees the apps whose `condition` holds. The tool's description includes a guide to each of those apps as deployed (Content-Security-Policy, accepted files and limits, data API endpoints, the app's access rules, lookups and connectors), so the agent's prompt only covers what the pages are for and any shared files of the app's own build.
 - `app_preview(instance, full_page=False)` (model-facing only) opens a page published in the same run in the run's browser, through its `embed_url` when there is one, and returns a screenshot with `{"instance", "console_messages", "page_errors"}`: the page's logged errors and warnings (including files its CSP blocked) and uncaught script errors. Counts as browser usage.
 - `app_embed_link(app, user, instance=None, expires_in_days=None)` (custom code only) returns `{"url", "expires_at"}`: a link that opens the app, or only that instance, signed in as `user` (an ID, or `{"id", "email"?, "name"?, "groups"?}`), also inside an iframe. Whole-app links default to 30 days, instance links to the instance's lifetime.
 
-`app_publish` and `app_embed_link` work from custom tools and middleware through `connic.tools` for apps listed under the agent's `apps:`.
+`app_publish` and `app_embed_link` work from custom tools and middleware through `connic.tools` for apps listed under the agent's `apps:` and deployed in the run's environment.
 
 ```python
 from connic.tools import app_embed_link, app_publish

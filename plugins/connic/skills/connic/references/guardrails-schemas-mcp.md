@@ -4,7 +4,7 @@ These four features all live in the agent YAML and shape what the agent *can* ta
 
 ## Output schemas
 
-Set a JSON Schema for an LLM agent's structured output. Files live in `schemas/<name>.json`. Reference one by its bare name, without the extension, in YAML.
+Set a JSON Schema for an LLM agent's structured output. Files live in `schemas/<name>.json`. Reference one by its bare name, without the extension, in YAML. If the file is missing or invalid, `connic lint` and deployment fail.
 
 ```yaml
 # agents/sentiment.yaml
