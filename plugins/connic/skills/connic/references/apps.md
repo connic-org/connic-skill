@@ -392,7 +392,7 @@ auth:
   mode: connic
 ```
 
-- Every app an agent lists must exist in `apps/` and be deployed to the agent's environment, or lint/deploy fails.
+- Declare every app the agent lists in `apps/` and include it in the agent's target environment. `connic lint` checks that the declaration exists. `connic plan --env <name>` also checks that the declaration applies to the selected environment.
 - The agent gets the `app_publish` and `app_preview` tools automatically in each run where at least one entry's `condition` holds; `app_publish`'s `app` argument only offers those apps. Don't list either under `tools`.
 - Flow: the agent writes static files with `file_write` into a folder (with `index.html` at its top), then calls `app_publish(app, folder, instance=None)`. Result: `{"instance", "url", "version", "expires_at", "embed_url"?}`. `embed_url` is there when the entry sets `user` and the context holds one.
 - Publishing again with `instance` replaces all files and keeps the URL; `version` increments. The instance must belong to the same app.

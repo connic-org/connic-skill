@@ -1,10 +1,10 @@
 # Agent YAML reference
 
-Every agent is one YAML file in `agents/`. There are three agent types: `llm` (default), `sequential`, and `tool`.
+Each YAML file in `agents/` defines an `llm` (default), `workflow` or `tool` agent.
 
 ## Text LLM agent — full schema
 
-Required fields: `version`, `name`, `description`. LLM agents also require `model` and `system_prompt`; sequential agents require `agents`; tool agents require `tool_name`. Everything else is optional with defaults noted inline.
+Every agent requires `version`, `name` and `description`. LLM agents also require `model` and `system_prompt`. Workflow agents require `steps`, and tool agents require `tool_name`. Everything else is optional with defaults noted inline.
 
 This YAML configures a connic agent, separate from the plugin's bundled connic MCP connection.
 
@@ -47,7 +47,7 @@ retry_options:
   attempt_timeout: 120              # positive seconds per full LLM request/stream; capped by remaining run time
   initial_delay: 10                 # initial delay; range 0–300 seconds
   max_delay: 30                     # generated backoff cap; range 1–300 seconds
-  rerun_middleware: false           # tool/sequential operation retries only; ignored for LLM agents
+  rerun_middleware: false           # only for operation retries on tool and workflow agents
 
 guardrails:
   run_after_on_block: true          # default; set false to skip the `after` middleware when an input guardrail blocks
@@ -180,7 +180,7 @@ For `type: llm`, every failed model request can use the configured retry or fall
 
 Fallback switches and retries after `attempt_timeout` start immediately. Other same-model retries honor `Retry-After` when supplied or use the configured backoff. These waits count against the run deadline; connic stops if a wait leaves no time for another attempt. Request retries preserve tool results already produced in the run, and tool failures are returned to the LLM instead of blindly re-invoked. `attempts` also controls the tool-failure reflection budget. Runs that switch models expose `context.fallback_model_used` and show the switch in the trace.
 
-For `type: tool` and `type: sequential`, `attempts`, `initial_delay`, `max_delay`, and `rerun_middleware` control operation-level retries. `attempts` includes the first attempt; `attempt_timeout` is ignored.
+For `type: tool` and `type: workflow`, `attempts`, `initial_delay`, `max_delay` and `rerun_middleware` control operation-level retries. `attempts` includes the first attempt. connic ignores `attempt_timeout` for these agents.
 
 ## Model per run
 
@@ -273,24 +273,49 @@ voice_config:
   max_hold_seconds: 2400
 ```
 
-## Sequential agent
+## Workflow agent
 
-Runs a pipeline of agents. Each agent's output becomes the next one's input.
+Use `type: workflow` and `steps` to run agents in order. Each agent has its own YAML file. Existing `type: sequential` files with `agents` still work. To add conditions, change the type to `workflow` and rename `agents` to `steps` without changing the order.
 
 ```yaml
 version: "1.0"
-name: document-pipeline
-type: sequential
-description: "Validate → extract → format"
-agents:
-  - validate-input
-  - extract-data
-  - format-response
+name: route-ticket
+type: workflow
+description: "Check premium tickets and route by topic"
+steps:
+  - agent: classify-ticket
+    id: ticket
+  - stop:
+      condition: input.is_spam is true
+      output:
+        ignored: true
+        ticket_id: original_input.id
+  - research: context.is_premium is true
+  - choose:
+      - agent: billing-support
+        condition: steps.ticket.output.category == 'billing'
+        input:
+          request: original_input
+          research: steps.research.output
+      - technical-support: steps.ticket.output.category == 'technical'
+      - general-support
+  - draft-reply
 ```
+
+- A name runs unconditionally. Use `- agent-name: expression` for a conditional step. For a custom payload or step ID, use `agent` with optional `id`, `condition` and `input`. Use this extended form for conditional agents named `agent`, `id`, `condition`, `input`, `choose` or `stop`.
+- `input` starts with the trigger payload and changes to the last completed agent's output. `original_input` always holds the initial request. `context` belongs to this workflow and can be set in its own before middleware. Child contexts stay separate. If the classifier determines premium status, use `input.is_premium is true` immediately after it or `steps.ticket.output.is_premium is true` later.
+- Conditions use the tool expression grammar with workflow bindings. Check booleans with `is true`. Missing fields make a condition false. A skipped step leaves `input` unchanged, creates no child run and has `status: skipped`, `output: null` and `run_id: null`. A completed step has `status: completed` even if it returned null.
+- `choose` selects the first matching agent. Test all alternatives against the same input. Exactly one unconditional fallback must come last. Other branches count as skipped.
+- `steps.ticket.output`, `steps.ticket.status` and `steps.ticket.run_id` refer to an earlier step by ID or unique agent name. Use brackets for hyphens, e.g. `steps['lookup-customer'].output`. Repeated agents are allowed. Give each invocation a unique ID to refer to it separately.
+- A custom `input` or `stop.output` accepts literals and references in nested lists or objects. Strings equal to a reference root or starting with that root followed by a dot or bracket resolve as references. Values retain their JSON types. A missing field in a mapping fails the workflow. Skipped steps never resolve their inputs.
+- `- stop: input.valid is false` ends the workflow successfully with the current input if the condition matches. To return another result, use `condition` and `output` under `stop`, e.g. `output: steps.draft.output`. Without a stop, the workflow returns the last completed result or the original input if every step was skipped.
+- A nested workflow has its own `context`, `original_input` and `steps`. Its `stop` returns to the parent. Failed child runs fail the workflow. Resuming after approval preserves earlier results and the selected branch.
+
+Run `connic lint` to check IDs, references, fallback order, agent names and cycles. Exercise each path in tests, especially skipped steps, missing fields and early returns.
 
 ## Tool agent
 
-Wraps a single custom Python tool under `tools/` with no LLM. Predefined tools, `api:` tools, and wildcard references cannot be a tool agent's body. The tool function **must declare a `payload` parameter and may declare `context`** — no other parameters are permitted, including defaulted parameters. connic calls it with the normalized payload dict and injects `context` when declared; it never expands payload keys into separate arguments. JSON objects arrive as-is, while decoded non-object values are wrapped as `{"input": <value>}`. In a sequential pipeline, the tool's JSON-compatible return value keeps its type for the next stage. The run appears in the dashboard with its input, output, and timing, but no model is invoked.
+Wraps a single custom Python tool under `tools/` with no LLM. Predefined tools, `api:` tools, and wildcard references cannot be a tool agent's body. The tool function **must declare a `payload` parameter and may declare `context`**. No other parameters are permitted, including defaulted parameters. connic calls it with the normalized payload dict and injects `context` when declared. It never expands payload keys into separate arguments. JSON objects arrive as-is, while decoded non-object values are wrapped as `{"input": <value>}`. In a workflow, the tool's JSON-compatible return value keeps its type for the next step. The run appears in the dashboard with its input, output, and timing, but no model is invoked.
 
 ```yaml
 version: "1.0"
@@ -300,11 +325,11 @@ description: "Compute tax for an order"
 tool_name: calculator.calculate_tax
 ```
 
-Use a tool agent when a connector or sequential pipeline should run deterministic Python without a reasoning step. Common cases:
+Use a tool agent when a connector or workflow should run deterministic Python without a reasoning step.
 
 - **Non-LLM Kafka / SQS / webhook consumers.** Add a `tool`-type agent as a connector's trigger and its normalized payload is passed to the Python function. Runs retain logs, configured retries, and judges.
 - **Deterministic transforms and routing.** Parsers, validators, fan-out logic, ETL steps — anything where you know exactly what code should run.
-- **Pre/post pipeline stages in a `sequential` agent.** Use tool agents as the deterministic stages around an LLM stage in a sequential pipeline.
+- **Workflow steps.** Use a tool agent to validate input before an LLM step or check the result after it.
 
 When you need *some* deterministic logic alongside an LLM, you don't have to drop to a tool agent — you can also keep the LLM agent and put the deterministic work in `middleware/<agent>.py::before` (or `after`). Pick the tool-agent shape when there's *no* LLM step at all; pick the LLM-agent-with-middleware shape when the LLM still has something to do.
 
@@ -459,7 +484,7 @@ concurrency:
   on_conflict: queue      # queue = wait; drop = discard the new run; coalesce = at most one waiting run, newest event wins
 ```
 
-`concurrency.key` is a dot-path into the **raw trigger payload**; unlike `session.key`, it does not use an `input.` prefix. If the path does not exist, per-key enforcement is skipped for that run. `max_concurrent_runs` caps simultaneous live runs. Deploy-gate tests use no live run slots. Further runs wait in arrival order with no length cap or wait timeout, are not dropped, and their wait does not count against `timeout`. Incoming phone calls use the wait limit in [Voice call settings](connectors.md#voice-call-settings). `concurrency.key` adds per-key serialization on top, and runs waiting for their key don't take a slot. Concurrency rules are supported on LLM and tool agents, not sequential agents.
+`concurrency.key` is a dot-path into the **raw trigger payload**. Unlike `session.key`, it does not use an `input.` prefix. If the path does not exist, per-key enforcement is skipped for that run. `max_concurrent_runs` caps simultaneous live runs. Deploy-gate tests use no live run slots. Further runs wait in arrival order with no length cap or wait timeout, are not dropped, and their wait does not count against `timeout`. Incoming phone calls use the wait limit in [Voice call settings](connectors.md#voice-call-settings). `concurrency.key` adds per-key serialization on top, and runs waiting for their key don't take a slot. Only LLM and tool agents support concurrency rules.
 
 Use `coalesce` when every event means "re-check the current state" (status updates, webhook bursts): events that arrive during a run collapse into one follow-up run with the latest payload, and replaced runs end as cancelled with `superseded_by` in their context. Prefer it over a dedup step in middleware. Waiting runs are persisted and survive deploys; a run paused for approval keeps its key and resumes before waiting runs; `queue` starts waiting runs in arrival order with no length cap or wait timeout.
 
@@ -530,9 +555,11 @@ Applied recursively as the chain is folded together:
   - `approval.inputs` — dedup by input-tool name. A deeper declaration replaces the inherited configuration for that name.
   - `mcp_servers` — dedup by server `name`. An agent's full server config replaces the inherited one on collision.
   - `guardrails.input`, `guardrails.output` — dedup by rule `name` if present; otherwise appended.
-  - Sequential `agents:` — dedup by string.
+  - For `type: sequential`, merging `agents` removes duplicate names.
 
 Order in the final list: inherited entries first (root → deepest), then the agent's own, minus anything the agent re-declared.
+
+For `type: workflow`, a local `steps` list replaces the inherited list and keeps repeated agents.
 
 ### Example
 

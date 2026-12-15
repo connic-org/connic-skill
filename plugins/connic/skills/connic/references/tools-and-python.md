@@ -276,7 +276,7 @@ await record_cost("ocr", Decimal("0.0015"), "USD", description="Invoice scan", q
 
 ### When middleware re-runs
 
-By default `before` runs once. On `type: tool` and `type: sequential` operation retries, it only re-runs when `retry_options.rerun_middleware: true`; each retry rebuilds content from the original payload, while the same `context` accumulates state and exposes the zero-based attempt as `context.get("retry_attempt", 0)`. `after` runs once after all attempts, unless `before` raised `StopProcessing`. LLM model-request, fallback, and tool-reflection retries stay inside the existing run, so they never re-run middleware and the option is ignored for `type: llm`. Any ordinary exception in `before` or `after` fails the entire request.
+By default `before` runs once. On `type: tool` and `type: workflow` operation retries, it only runs again when `retry_options.rerun_middleware: true`. Each retry rebuilds content from the original payload, while the same `context` accumulates state and exposes the zero-based attempt as `context.get("retry_attempt", 0)`. `after` runs once after all attempts, unless `before` raised `StopProcessing`. LLM model-request, fallback, and tool-reflection retries stay inside the existing run, so they never re-run middleware and the option is ignored for `type: llm`. Any ordinary exception in `before` or `after` fails the entire request.
 
 ### Cleanup after every run
 
@@ -300,7 +300,7 @@ async def cleanup(run, context):
 
 - Runs after `after` and output guardrails; connectors that wait for the result return the response only after it finishes, and it has 30 seconds.
 - Exceptions and timeouts in `cleanup` are logged on the run and never change its status.
-- Skipped while the run waits for an approval or a sequential step; it runs when the resumed run ends.
+- Skipped while the run waits for an approval or a workflow step. It runs when the resumed run ends.
 - Never runs for a run cancelled before it starts, a run that fails or is cancelled while waiting for an approval, or when the agent process stops unexpectedly. Locks should also carry a timestamp so stale ones expire.
 
 To reject a request from middleware:

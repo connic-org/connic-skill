@@ -14,6 +14,7 @@ The CLI ships with `connic-composer-sdk`. Install with `pip install connic-compo
 | `connic tools` | List custom Python tools and tools for connectors in `connectors/`. |
 | `connic dev` | Choose a reusable named cloud dev environment or a quick test with Up/Down and Enter. A reusable environment is selected by default; a valid saved preference comes first. Sync local files and hot-reload on save; build apps locally. |
 | `connic test` | Run declarative test suites from `tests/` against an environment. `--env <id>` picks the environment; `--filter <substring>` runs a subset; `--coverage` runs a static no-network coverage report; `--json` emits machine-readable output. |
+| `connic plan` | Preview a deployment locally without login, uploads, or running project code. |
 | `connic deploy` | Deploy current files to a connic environment. Refuses to run if the project is connected to a Git repo (use `git push` in that case). |
 | `connic migrate [--source <path>] [--dest <path>]` | Scan a LangChain or Google ADK project and emit a connic-shaped project skeleton; omitted paths are prompted for. |
 
@@ -75,13 +76,14 @@ Catches:
 - Missing required agent fields (`version`, `name`, `description`, plus `model` and `system_prompt` for LLM agents).
 - Tool references that don't resolve (`tools: [billing.missing_function]`).
 - Duplicate agent names across files.
-- Agent limits: more than 200 tools (see [tool limit](agent-yaml.md#tools-list--patterns)), more than 50 MCP servers, retry options above their maximums, `concurrency` on a sequential agent, and more than 100 or invalid `database.collections` or `retrieval.namespaces` entries. The plan limit on `max_concurrent_runs` is checked when a deploy, `connic test`, or `connic dev` upload starts.
+- Agent limits: more than 200 tools (see [tool limit](agent-yaml.md#tools-list--patterns)), more than 50 MCP servers, retry options above their maximums, `concurrency` on a workflow agent, and more than 100 or invalid `database.collections` or `retrieval.namespaces` entries. The plan limit on `max_concurrent_runs` is checked when a deploy, `connic test`, or `connic dev` upload starts.
+- [Workflow steps](agent-yaml.md#workflow-agent) with unknown agents, dependency cycles, duplicate IDs, ambiguous or forward references, invalid conditions or a missing or misplaced `choose` fallback.
 - Schema files referenced by `output_schema:` that don't exist or aren't valid JSON.
 - Middleware/hooks modules that cannot be parsed or discovered, and guardrails that fail to import.
 - Connector files in `connectors/`: shape, types, `config` and the settings of `triggers`, `results`, and `calls` at their level (five-field cron or macro, `rate_limit.key` with `per_key`, numeric Telegram IDs, webhook `outbound_url` without a bridge on `https://` port 443 without credentials, `files_required` only on triggers of types that receive files, connic `events` and `statuses` from their lists, with `statuses` and `watched_agents` only for `run_finished`), generated fields, `${VAR}` syntax, agents of entries that don't exist or lack `voice_config` on voice numbers, result `source` keys that aren't connector files with a trigger for the same agent, and name clashes between files. Lint prints each connector as `<key>: <type> → triggers: …; results: …` with its environments. It warns about connic `watched_agents` that aren't in `agents/`, about files with `mode:` and `agents:` and prints the `triggers`, `results`, and `calls` that replace them, and about deprecated settings, such as `bridge` on a Kafka, SQS, S3, Postgres, or email connector (the bridge belongs on the Connection). Environment names, Connections, Bridges, Variables, and phone-number availability are only checked when a deploy starts. See [Connectors in code](connectors.md#connectors-in-code).
 - Connector tool references (`connector:<key>.<tool>`) in `tools` and `discoverable_tools`: for keys of files in `connectors/`, the tool must exist in the type's catalog (the error lists the available tools), a wildcard must match one, and the model-facing `<key>__<tool>` must fit 64 characters. Keys without a file, such as dashboard connectors, are reported as "connector tool ref(s) not checked locally" with "the deploy checks it". The deploy checks every key against the target environment, including that a file is deployed there.
 - App files in `apps/`: shape, build settings, sign-in fields, `${VAR}` placement, access-rule syntax and the names each rule may use, lookup names, a `package.json` and lockfile in each `apps/<key>/`, folders without a `.yaml`, and listed connectors that aren't `apps_only` or aren't deployed to the app's environments. Whether each rule can be enforced, environment names, Variables, permission groups, domains, and plan limits are checked when a deploy or `connic dev` upload starts. See [Apps](apps.md).
-- Test suites in `tests/` that don't match the suite schema or target an agent that doesn't exist, whether named by `agent:` or by the file name. An unknown-agent error names the file and suggests close agent names. Lint also reports test cases that reference an app missing from `apps/`.
+- Invalid test suites, duplicate case names for the same agent, and references to missing agents, apps, fixtures, builders, or mock modules. An unknown-agent error names the file and suggests close agent names.
 
 Run this before every deploy. There is no `--json` flag; `lint` takes `--verbose` / `-v` and `--fix`.
 
@@ -133,7 +135,7 @@ For CI or shared shells, authentication can instead come from `CONNIC_API_KEY` a
 
 Run all suites in `tests/` against the configured environment.
 
-YAML suites are discovered recursively under `tests/`. The filename stem targets the agent (`tests/support.yaml` → `support`); a top-level `agent:` overrides that default so one agent can have multiple suite files. Before uploading, `connic test` checks every suite locally and stops on a schema error or an unknown target agent. Suite `version` defaults to `"1.0"`. The execution defaults are `runs: 1` (range 1–100), `success_threshold: 100` (1–100), and `timeout_s: 120` (1–3600 seconds). Every case needs `payload` unless it sets `builder`.
+connic finds `.yaml` suites recursively under `tests/` and skips the fixture directory `tests/files/`. The filename stem targets the agent (`tests/support.yaml` → `support`). Set top-level `agent:` to split an agent's tests across suite files. Case names must be unique across all suites for that agent. Before uploading, `connic test` checks suites and their references using the same checks as lint. Suite `version` defaults to `"1.0"`. The execution defaults are `runs: 1` (range 1–100), `success_threshold: 100` (1–100), and `timeout_s: 120` (1–3600 seconds). Every case needs `payload` unless it sets `builder`.
 
 ```yaml
 # tests/sentiment.yaml
@@ -477,7 +479,11 @@ Flags:
 - `--coverage` — static no-network analysis of which agents and tools your tests touch.
 - `--json` — emit the test (or coverage) report as JSON for tooling/CI. Coverage JSON is shaped like `{overall, agents: [{name, type, has_tests, tools_total, tools_covered, uncovered_tools, percent, parse_error}]}`; fail CI on `parse_error` if any local suite cannot be parsed.
 
-Test exit codes are `0` when every case passes, `1` for a failed or cancelled test run or a CLI request error, and `2` for an infrastructure or server error. Coverage is an equal-weight average of agent percentages, not one project-wide tool ratio. `expected_tool_calls` and `expected_tool_call_order` both count; `discoverable_tools` are included in the denominator; a tested tool-less agent scores 100%; agents without suites score 0%; and A/B test variants are excluded.
+Test exit codes are `0` when every case passes, `1` for a failed or cancelled test run or a CLI request error, and `2` for an infrastructure or server error. Coverage is an equal-weight average of agent percentages. A tool's full reference or exposed name in `expected_tool_calls` or `expected_tool_call_order` counts toward coverage. The denominator includes `discoverable_tools`. A tested agent without tools scores 100%, an agent without suites scores 0%, and A/B test variants are excluded.
+
+## `connic plan`
+
+Run `connic plan` from the project directory. Pass `--against <directory>` to list additions, removals, and changes to agents, connectors, apps, and files compared with another local project directory. Use `--env <name>` to resolve connector and app settings for one environment. With no environment specified, the preview includes all declared environments. Pass `--json` for machine-readable output. Environment resources, credentials, permissions, and plan limits are checked at deployment.
 
 ## `connic deploy`
 
@@ -495,7 +501,7 @@ The interactive command lists environments by name. Use Up/Down to move and Ente
 
 **`connic deploy` refuses to run on a project that has a connected Git repo.** Push to the configured branch or start a manual deployment from the Deployments page in that case. The CLI deploy is for projects without Git integration.
 
-Failing tests gate deployments. Use `--skip-tests` only as an escape hatch for a CLI deployment. For a manual Git deployment, the Dashboard's **Deploy & skip tests** option bypasses the gate. Automatic Git deployments triggered by a push always run it.
+Failing tests gate deployments. With `deployments.override`, use `--skip-tests` for a CLI deployment or **Deploy & skip tests** for a manual Git deployment from the dashboard. Automatic Git deployments triggered by a push always run the gate.
 
 ## `connic migrate`
 
@@ -508,7 +514,7 @@ connic migrate --source ./adk-project --dest ./new-connic-project
 With no flags, the CLI prompts for the source and destination paths; if one flag is omitted, it prompts only for the missing path. Source and destination cannot be the same, nested inside one another, or an already non-empty destination. There is no positional path argument and no `--output` flag. The tool emits a connic project skeleton, runs `connic lint`, and writes `MIGRATION_REPORT.md`.
 
 - **LangChain:** automatically migrates top-level `create_agent` / `create_react_agent` calls, plain or `@tool` functions and their local dependencies, static prompts, common model constructors, and cross-file imports. LangGraph state graphs and handoffs, dynamic prompts, checkpointers, custom persistence, RAG chains, LangSmith integration, wrappers/subclasses, and non-top-level agents remain manual.
-- **Google ADK:** automatically migrates explicit `Agent`, `LlmAgent`, and `SequentialAgent` definitions, plain functions / `FunctionTool`, `AgentTool` to `trigger_agent`, static instructions, model names, YAML agents, and `google_search` to `web_search`. `ParallelAgent` / `LoopAgent` become sequential placeholders; callbacks, sessions/memory, MCPToolset, dynamic registration/instructions/tool lists, subclasses, and custom guardrails need manual work.
+- **Google ADK:** automatically migrates explicit `Agent`, `LlmAgent`, and `SequentialAgent` definitions, plain functions / `FunctionTool`, `AgentTool` to `trigger_agent`, static instructions, model names, YAML agents, and `google_search` to `web_search`. `SequentialAgent` maps to `type: workflow` with `steps`. Review the generated workflows for `ParallelAgent` and `LoopAgent`, which run each step once in order. Callbacks, sessions/memory, MCPToolset, dynamic registration/instructions/tool lists, subclasses, and custom guardrails need manual work.
 
 Always inspect the report and generated code: migration is a starting point, not a finished port.
 

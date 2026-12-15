@@ -86,7 +86,7 @@ The left column is what to look for in the source; the right column is what repl
 | Chat-completion call with a system prompt | LLM agent with `model` and `system_prompt` |
 | Prompt assembled from request data with f-strings or templates | `{var}` interpolation from `context`, set in `before` middleware |
 | Tool or function JSON schemas plus a dispatch loop | `tools/*.py` functions with type hints and docstrings; the loop is dropped |
-| Fixed chain of model calls | `sequential` agent, with deterministic steps as `tool` agents |
+| Fixed chain of model calls | `workflow` agent with `steps`, using `tool` agents for deterministic work |
 | Router that classifies, then calls a different prompt | Orchestrator agent that calls specialist agents with `trigger_agent` |
 | `json.loads` on the response plus retry on parse errors | `output_schema` with `temperature: 0` |
 | Retry and backoff wrappers, switching models on failure | `retry_options`, `fallback_model` |
