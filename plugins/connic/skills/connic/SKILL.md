@@ -2,7 +2,7 @@
 name: connic
 description: Use when the user works in a connic project or asks about connic agents, connic voice, connic MCP, `mcp.connic.co`, live project inspection or operations, `connic/*` or BYOK models, tools, connectors, Apps (frontend hosting on `connic.app`), composer SDK, the `connic` CLI, Project credit and billing, deployment, environments, observability, Retrieval, databases, judges, approvals, decisions, A/B tests, AI Governance, the bridge, REST API, or migrating an existing app, script, LangChain, or ADK project to connic. Trigger on "connic", "composer", "agent.yaml", "voice_config", "tools/", "middleware/", "connic dev", "connic deploy", "connic app", "connic.co", `connic.app`, `.connic`, `agents/*.yaml`, `connectors/*.yaml`, `apps/*.yaml`, `decisions/*.yaml`, or `connic-composer-sdk`. Also trigger in a connic project — identified by an `agents/` directory beside `tools/` and `middleware/` — even when the user only asks to add a tool or change an agent.
 metadata:
-  version: "1.2.39"
+  version: "1.2.40"
 ---
 
 # connic
@@ -31,6 +31,7 @@ The reference files in `references/` are organized by topic. **Load only the one
 | [agent-yaml.md](references/agent-yaml.md) | Writing or editing `agents/*.yaml` — agent types, voice, models, tools, sessions, concurrency, retries, approvals, conditional tools |
 | [tools-and-python.md](references/tools-and-python.md) | Writing `tools/*.py`, returning files with `ToolFile`, middleware, hooks, the `context` dict, `StopProcessing` / `AbortTool`, logging, env vars |
 | [predefined-tools.md](references/predefined-tools.md) | Built-in tools: `trigger_agent`, `retrieval_query`, `db_find`, `web_search`, etc. — including filter operators |
+| [workflows.md](references/workflows.md) | Workflow agents (`type: workflow`): steps, conditions, `choose`, `stop`, input mappings, `decide` steps, nested workflows, moving from `type: sequential`, testing, traces |
 | [decisions.md](references/decisions.md) | Yes/no, category and score questions answered by `connic/decision-1`: `decisions/*.yaml`, `decide` workflow steps, skipped runs, guardrail questions, `decide()` in code, reviews by a person, testing |
 | [guardrails-schemas-mcp.md](references/guardrails-schemas-mcp.md) | Guardrails for inputs, tool calls and outputs, JSON output schemas, agents consuming external MCP servers, API spec tools |
 | [connectors.md](references/connectors.md) | Built-in connectors (Azure Service Bus, connic, cron, email, github, gitlab, Gmail, Google Pub/Sub, Google Sheets, Instagram, jira, kafka, linear, mcp, Microsoft Teams, mqtt, Outlook, Pipedrive, postgres, rabbitmq, s3, Shopify, sqs, slack, stripe, SIP Voice, telegram, Telnyx Messaging, Telnyx Voice, Twilio Messaging, Twilio Voice, webhook, websocket, WhatsApp): how they trigger or receive from agents, the tools they give agents, Connections, and connectors declared in `connectors/*.yaml` |
@@ -80,7 +81,7 @@ Discovery rules to keep in mind:
 
 ## Common workflows
 
-**Adding a new agent.** Create `agents/<name>.yaml` with `version: "1.0"`, `name`, and `description`. Add `model` and `system_prompt` for an LLM agent, `steps` for a [workflow agent](references/agent-yaml.md#workflow-agent), or `tool_name` for a tool agent. `tools` is optional and only applies to LLM agents. Run `connic lint` to validate, then use the user's existing development workflow to iterate. See [agent-yaml.md](references/agent-yaml.md).
+**Adding a new agent.** Create `agents/<name>.yaml` with `version: "1.0"`, `name`, and `description`. Add `model` and `system_prompt` for an LLM agent, `steps` for a [workflow agent](references/workflows.md), or `tool_name` for a tool agent. `tools` is optional and only applies to LLM agents. Run `connic lint` to validate, then use the user's existing development workflow to iterate. See [agent-yaml.md](references/agent-yaml.md).
 
 **Configuring LLM retries and timeouts.** `retry_options.attempt_timeout` defaults to 120 seconds for each complete request or stream, capped by the remaining run time. `attempts` defaults to three primary requests without a fallback, or one primary plus up to three fallback requests. Reaching the output limit without text or a tool call skips same-model retries. Once the model streams output, the request can't be replayed. Context compression permits one separate same-model repair request before fallback. Read [agent-yaml.md](references/agent-yaml.md#llm-retries-and-timeouts) before changing these controls.
 
@@ -91,6 +92,8 @@ Discovery rules to keep in mind:
 **Non-LLM event consumption.** A connector's trigger can start a `tool`-type agent instead of an LLM agent. connic passes one normalized dict to the tool's required `payload` parameter, plus `context` when declared; it never expands payload keys into separate arguments. There is no model or reasoning step, but the run still has logs, retries, and judges. This fits Kafka consumers that ingest, S3 events that transform, and webhooks that route. See the [tool-agent section](references/agent-yaml.md#tool-agent).
 
 **Letting an agent read and change data in another system.** Before writing custom API tools, check whether the type has agent tools (the Agent tools column in [connectors.md](references/connectors.md)). Reference them in the agent's YAML as `connector:<key>.<tool>` in `tools` or `discoverable_tools`, or `connector:<key>.*` for all of a connector's tools; the agent needs no trigger or result on the connector, and the model sees `<key>__<tool>`, such as `acme-jira__transition_issue`. Calls run with the connector's credentials, and each one is a connector run with trigger type `tool`. Guard them in the agent's YAML by the `connector:<key>.<tool>` reference (`guardrails.tools`, tool hooks, tool conditions), not on the connector. Code calls them with `connector(key).<tool>()` from `connic.tools`. See [Agent tools](references/connectors.md#agent-tools).
+
+**Running agents in a fixed order.** When the order is known in advance, use a workflow agent with `steps` instead of an LLM agent that calls `trigger_agent`. Conditions skip steps, `choose` runs one branch, `stop` ends the run early, and `input` passes earlier results to a step. Each step runs as its own child run. See [workflows.md](references/workflows.md).
 
 **Routing, filtering, or escalating by meaning.** To pick the next workflow step, an agent's model or tools, skip spam, check guardrails, or send unclear cases to a person, ask a decision instead of building a classifier agent or keyword rules. `connic/decision-1` answers yes/no, category, and score questions with a confidence and writes no text. See [decisions.md](references/decisions.md).
 

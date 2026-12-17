@@ -77,7 +77,7 @@ Catches:
 - Tool references that don't resolve (`tools: [billing.missing_function]`).
 - Duplicate agent names across files.
 - Agent limits: more than 200 tools (see [tool limit](agent-yaml.md#tools-list--patterns)), more than 50 MCP servers, retry options above their maximums, `concurrency` on a workflow agent, and more than 100 or invalid `database.collections` or `retrieval.namespaces` entries. The plan limit on `max_concurrent_runs` is checked when a deploy, `connic test`, or `connic dev` upload starts.
-- [Workflow steps](agent-yaml.md#workflow-agent) with unknown agents, dependency cycles, duplicate IDs, ambiguous or forward references, invalid conditions or a missing or misplaced `choose` fallback.
+- [Workflow steps](workflows.md#check-a-workflow) with unknown agents, dependency cycles, duplicate IDs, ambiguous or forward references, invalid conditions or a missing or misplaced `choose` fallback.
 - [Decision files](decisions.md#decision-files) in `decisions/`, `decide` steps without an `id` or naming a missing file, and guardrail `use:` references to missing questions.
 - Schema files referenced by `output_schema:` that don't exist or aren't valid JSON.
 - Middleware/hooks modules that cannot be parsed or discovered, and guardrails that fail to import.

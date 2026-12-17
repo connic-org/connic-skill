@@ -38,7 +38,7 @@ Tools that change the project require write access. The permission picker uses t
 
 Tool arguments never choose a project. Tools can accept `environment_id` when a request must choose one environment, and reject environments outside the authorization. `get_agent` requires one because an agent name alone is not unique across environments.
 
-For [workflow agents](agent-yaml.md#workflow-agent), `get_agent` returns the configured `steps`. To inspect one execution, call `get_run` with `include_traces: true`. The `workflow` object on a trace entry shows the step status, condition, selected branch, skip reason or child run ID when applicable.
+For [workflow agents](workflows.md#traces-and-mcp), `get_agent` returns the configured `steps`. To inspect one execution, call `get_run` with `include_traces: true`. The `workflow` object on a trace entry shows the step status, condition, selected branch, skip reason or child run ID when applicable.
 
 Environment-scoped reads stay within the selected subset. Access to all environments can aggregate compatible stats and budget views or narrow them with `environment_id`. Project-wide resources—including audit, channels, budget alerts, bridge routes, default-environment changes, and AI Governance—require access to all environments.
 

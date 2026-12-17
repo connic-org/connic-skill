@@ -56,7 +56,7 @@ Every model answer also has `confidence` and `uncertain`, which is true when the
 
 ## `decide` steps in workflows
 
-A `decide` step in a [workflow agent](agent-yaml.md#workflow-agent) asks its questions about the current input and stores the answers under its `id`. The next step still receives the same input, unless the `decide` step is the last step: then its answers are the workflow's output.
+A `decide` step in a [workflow agent](workflows.md) asks its questions about the current input and stores the answers under its `id`. The next step still receives the same input, unless the `decide` step is the last step: then its answers are the workflow's output.
 
 ```yaml
 # agents/route.yaml

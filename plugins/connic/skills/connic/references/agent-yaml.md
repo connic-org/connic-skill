@@ -279,44 +279,20 @@ voice_config:
 
 ## Workflow agent
 
-Use `type: workflow` and `steps` to run agents in order. Each agent has its own YAML file. Existing `type: sequential` files with `agents` still work. To add conditions, change the type to `workflow` and rename `agents` to `steps` without changing the order.
+Use `type: workflow` and `steps` to run agents in order. Each agent has its own YAML file.
 
 ```yaml
 version: "1.0"
-name: route-ticket
+name: ticket-response
 type: workflow
-description: "Check premium tickets and route by topic"
+description: "Check premium tickets before drafting a reply"
 steps:
-  - agent: classify-ticket
-    id: ticket
-  - stop:
-      condition: input.is_spam is true
-      output:
-        ignored: true
-        ticket_id: original_input.id
-  - research: context.is_premium is true
-  - choose:
-      - agent: billing-support
-        condition: steps.ticket.output.category == 'billing'
-        input:
-          request: original_input
-          research: steps.research.output
-      - technical-support: steps.ticket.output.category == 'technical'
-      - general-support
+  - classify-ticket
+  - premium-review: context.is_premium is true
   - draft-reply
 ```
 
-- A name runs unconditionally. Use `- agent-name: expression` for a conditional step. For a custom payload or step ID, use `agent` with optional `id`, `condition` and `input`. Use this extended form for conditional agents named `agent`, `id`, `condition`, `input`, `choose`, `decide` or `stop`.
-- `original_input` holds the workflow input after input guardrails run. `input` starts with that value and changes to the last completed agent's output. `context` belongs to this workflow and can be set in its own before middleware. Child contexts stay separate. If the classifier determines premium status, use `input.is_premium is true` immediately after it or `steps.ticket.output.is_premium is true` later.
-- Conditions use the tool expression grammar with workflow bindings. Check booleans with `is true`. Missing fields make a condition false. A skipped step leaves `input` unchanged, creates no child run and has `status: skipped`, `output: null` and `run_id: null`. A completed step has `status: completed` even if it returned null.
-- `choose` selects the first matching agent. Test all alternatives against the same input. Exactly one unconditional fallback must come last. Other branches count as skipped.
-- `steps.ticket.output`, `steps.ticket.status` and `steps.ticket.run_id` refer to an earlier step by ID or unique agent name. Use brackets for hyphens, e.g. `steps['lookup-customer'].output`. Repeated agents are allowed. Give each invocation a unique ID to refer to it separately.
-- A custom `input` or `stop.output` accepts literals and references in nested lists or objects. Strings equal to a reference root or starting with that root followed by a dot or bracket resolve as references. Values retain their JSON types. A missing field in a mapping fails the workflow. Skipped steps never resolve their inputs.
-- `- stop: input.valid is false` ends the workflow successfully with the current input if the condition matches. To return another result, use `condition` and `output` under `stop`, e.g. `output: steps.draft.output`. `status: skipped` under `stop` ends the run as skipped instead, with no output and no connector results; see [Skipped runs](decisions.md#skipped-runs). Without a stop, the workflow returns the current input. If the last step runs a decision, the workflow returns its answers.
-- A `decide` step asks questions about the current input. `connic/decision-1` or a person supplies the answers. The step stores them under its required `id`, e.g. `steps.ticket.output.topic.value`, and leaves `input` unchanged. See [decisions.md](decisions.md#decide-steps-in-workflows).
-- A nested workflow has its own `context`, `original_input` and `steps`. A `stop` returns to the parent by default. If a child run ends as `skipped` or `failed`, the parent workflow ends with the same status. Resuming after approval preserves earlier results and the selected branch.
-
-Run `connic lint` to check IDs, references, fallback order, agent names and cycles. Exercise each path in tests, especially skipped steps, missing fields and early returns.
+Steps, conditions, `choose`, `stop`, input mappings, `decide` steps, nested workflows, testing and moving from `type: sequential` are in [workflows.md](workflows.md).
 
 ## Tool agent
 
