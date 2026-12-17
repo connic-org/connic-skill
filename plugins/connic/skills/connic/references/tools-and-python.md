@@ -1,6 +1,6 @@
 # Tools, middleware, hooks, and the context dict
 
-The Python side of a connic project. All four file types (`tools/*.py`, `middleware/*.py`, `hooks/*.py`, `guardrails/*.py`) are auto-discovered — no decorators, no registration, no imports of the SDK except for SDK result types, special exceptions, or predefined tools.
+The Python side of a connic project. All four file types (`tools/*.py`, `middleware/*.py`, `hooks/*.py`, `guardrails/*.py`) are auto-discovered — no decorators, no registration, no imports of the SDK except for SDK result types, special exceptions, `decide`, or predefined tools.
 
 ## Tools (`tools/*.py`)
 
@@ -254,7 +254,7 @@ async def after(response, context):
 
 - Any tool of the connector's type works: the agent doesn't list it, and the connector needs no trigger or result for the agent. Tool names are in each type's section of [connectors.md](connectors.md).
 - connic resolves the connector's credentials, defaults, and formatting server-side; none of them reach the code.
-- Calls skip tool hooks and `approval.tools`, so put any checks in the code.
+- Calls skip tool hooks and `guardrails.tools`, so put any checks in the code.
 - A failure raises an exception with the error and its `code`, such as `The connector <name> is paused`. Calling again after an error is a new call; after `outcome_unknown`, check the system first.
 - Each call is a connector run with `trigger_type: tool`. In deployment tests calls never reach the system: mocks answer them as for the model's calls and they are recorded under `<key>__<tool>`.
 
@@ -276,11 +276,11 @@ await record_cost("ocr", Decimal("0.0015"), "USD", description="Invoice scan", q
 
 ### When middleware re-runs
 
-By default `before` runs once. On `type: tool` and `type: workflow` operation retries, it only runs again when `retry_options.rerun_middleware: true`. Each retry rebuilds content from the original payload, while the same `context` accumulates state and exposes the zero-based attempt as `context.get("retry_attempt", 0)`. `after` runs once after all attempts, unless `before` raised `StopProcessing`. LLM model-request, fallback, and tool-reflection retries stay inside the existing run, so they never re-run middleware and the option is ignored for `type: llm`. Any ordinary exception in `before` or `after` fails the entire request.
+By default `before` runs once. On `type: tool` and `type: workflow` operation retries, it only runs again when `retry_options.rerun_middleware: true`. Each retry rebuilds content from the original payload, while the same `context` accumulates state and exposes the zero-based attempt as `context.get("retry_attempt", 0)`. `after` runs once after all attempts, unless `before` raised `StopProcessing` or the workflow ended with `status: skipped`. LLM model-request, fallback, and tool-reflection retries stay inside the existing run, so they never re-run middleware and the option is ignored for `type: llm`. Any ordinary exception in `before` or `after` fails the entire request.
 
 ### Cleanup after every run
 
-`after` only runs when the agent finishes. To release what `before` set up (a lock, a claimed record), define `cleanup(run, context)`. It runs once the run has ended: completed, failed, timed out, or cancelled, and also when `before` stopped or failed. `run` is `{"status": "completed" | "failed" | "cancelled", "error": str | None, "output": str}`; a timeout is `failed`, a `StopProcessing` stop is `completed`.
+`after` only runs when the agent finishes. To release what `before` set up (a lock, a claimed record), define `cleanup(run, context)`. It runs when the run ends, even if `before` stopped or failed. `run` is `{"status": "completed" | "failed" | "cancelled", "error": str | None, "output": str}`. A timeout counts as `failed`. For a `StopProcessing` stop or a skipped workflow, `cleanup` receives `completed`.
 
 ```python
 from connic import StopProcessing
@@ -396,7 +396,7 @@ async def after(tool_name: str, params: dict, result, context: dict):
     return result
 ```
 
-Scope: hooks fire for local tools, predefined connic tools, API-spec tools, connector tools (`tool_name` is the `connector:<key>.<tool>` reference), and tools exposed via `mcp_servers`, whether loaded upfront or found through `discoverable_tools` or `discoverable: true`. For a tool the agent calls through `use_tool`, the hook gets that tool's own name and arguments, never `use_tool`, and `AbortTool`, `StopProcessing`, `approval.tools`, and tool conditions work as for tools loaded upfront. `search_tools` and `use_tool` fire no hooks. For an MCP tool, `tool_name` is the server's tool name, `AbortTool` skips the server call, and `after` receives the raw MCP result dict (`content`, `structuredContent`, `isError`), already validated against the tool's output schema. Returning a dict with a `content` list keeps the MCP format (text, files, `isError`); any other value replaces the result as with local tools.
+Scope: hooks fire for local tools, predefined connic tools, API-spec tools, connector tools (`tool_name` is the `connector:<key>.<tool>` reference), and tools exposed via `mcp_servers`, whether loaded upfront or found through `discoverable_tools` or `discoverable: true`. For a tool the agent calls through `use_tool`, the hook gets that tool's own name and arguments, never `use_tool`, and `AbortTool`, `StopProcessing`, `guardrails.tools`, and tool conditions work as for tools loaded upfront. `search_tools` and `use_tool` fire no hooks. For an MCP tool, `tool_name` is the server's tool name, `AbortTool` skips the server call, and `after` receives the raw MCP result dict (`content`, `structuredContent`, `isError`), already validated against the tool's output schema. Returning a dict with a `content` list keeps the MCP format (text, files, `isError`); any other value replaces the result as with local tools.
 
 Both hook phases may be synchronous or asynchronous and may omit `context`. `before` can return a dict whose keys are merged into the original tool parameters; returning `None` leaves the parameters unchanged. To remove or rename a parameter, return `ReplaceParams(params)` (`from connic import ReplaceParams`): its dict replaces all parameters. For `tools/` functions and API-spec tools, connic checks the parameters against the tool's schema after `before`, so a hook can rename a required parameter. `after` returns the value passed back to the LLM; returning `None` preserves the original result. `AbortTool` skips execution but marks that tool trace as an error. An ordinary hook exception fails the tool call and is returned to the LLM.
 
@@ -425,7 +425,7 @@ async def check(content: str, context: dict) -> GuardrailResult:
     return GuardrailResult(passed=True)
 ```
 
-`GuardrailResult` has three fields: `passed: bool`, `message: Optional[str]`, `details: Optional[dict]`. There is no `redacted_content` field — for redact-style behavior use the built-in `pii` / `pii_leakage` types, which handle redaction themselves. `print`, `sys.stderr`, and stdlib logging are captured under `guardrail.<name>`; an exception is auto-logged with its traceback and then handled as a violation according to the rule's mode.
+`GuardrailResult` has three fields: `passed: bool`, `message: Optional[str]`, `details: Optional[dict]`. There is no `redacted_content` field. Use the built-in `pii` or `pii_leakage` type to redact inputs and outputs. `print`, `sys.stderr`, and stdlib logging are captured under `guardrail.<name>`; an exception is auto-logged with its traceback and then handled as a violation according to the rule's mode.
 
 ## The `context` dict — full picture
 

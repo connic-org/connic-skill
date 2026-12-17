@@ -53,11 +53,17 @@ guardrails:
   run_after_on_block: true          # default; set false to skip the `after` middleware when an input guardrail blocks
   input:
     - type: prompt_injection
-      mode: block                   # block | warn (redact only valid for pii / pii_leakage)
+      mode: block                   # block | warn | review (redact only valid for pii / pii_leakage)
     - type: pii
       mode: redact
       config:
         entities: [email, phone, ssn]
+  tools:
+    premium.refund:
+      - condition: param.amount > 50
+        mode: review
+    connector:acme-jira.get_issue:
+      - mode: review
   output:
     - type: system_prompt_leakage
       mode: block
@@ -112,11 +118,6 @@ concurrency:
   on_conflict: queue                # queue | drop | coalesce
 
 approval:
-  tools:
-    - charge_customer
-    - admin.delete: context.role == 'admin'    # conditions use param.* or context.*
-    - refund: param.amount > 50                # `param.*` references the tool's arguments
-    - connector:acme-jira.transition_issue     # a connector tool, by its connector: reference
   inputs:                                      # LLM agents only; generated human-input tools
     - get_mfa:
         prompt: Use this tool when authentication requires an MFA code.
@@ -302,14 +303,14 @@ steps:
   - draft-reply
 ```
 
-- A name runs unconditionally. Use `- agent-name: expression` for a conditional step. For a custom payload or step ID, use `agent` with optional `id`, `condition` and `input`. Use this extended form for conditional agents named `agent`, `id`, `condition`, `input`, `choose` or `stop`.
+- A name runs unconditionally. Use `- agent-name: expression` for a conditional step. For a custom payload or step ID, use `agent` with optional `id`, `condition` and `input`. Use this extended form for conditional agents named `agent`, `id`, `condition`, `input`, `choose`, `decide` or `stop`.
 - `original_input` holds the workflow input after input guardrails run. `input` starts with that value and changes to the last completed agent's output. `context` belongs to this workflow and can be set in its own before middleware. Child contexts stay separate. If the classifier determines premium status, use `input.is_premium is true` immediately after it or `steps.ticket.output.is_premium is true` later.
 - Conditions use the tool expression grammar with workflow bindings. Check booleans with `is true`. Missing fields make a condition false. A skipped step leaves `input` unchanged, creates no child run and has `status: skipped`, `output: null` and `run_id: null`. A completed step has `status: completed` even if it returned null.
 - `choose` selects the first matching agent. Test all alternatives against the same input. Exactly one unconditional fallback must come last. Other branches count as skipped.
 - `steps.ticket.output`, `steps.ticket.status` and `steps.ticket.run_id` refer to an earlier step by ID or unique agent name. Use brackets for hyphens, e.g. `steps['lookup-customer'].output`. Repeated agents are allowed. Give each invocation a unique ID to refer to it separately.
 - A custom `input` or `stop.output` accepts literals and references in nested lists or objects. Strings equal to a reference root or starting with that root followed by a dot or bracket resolve as references. Values retain their JSON types. A missing field in a mapping fails the workflow. Skipped steps never resolve their inputs.
-- `- stop: input.valid is false` ends the workflow successfully with the current input if the condition matches. To return another result, use `condition` and `output` under `stop`, e.g. `output: steps.draft.output`. Without a stop, the workflow returns the last completed result or the original input if every step was skipped.
-- A nested workflow has its own `context`, `original_input` and `steps`. Its `stop` returns to the parent. Failed child runs fail the workflow. Resuming after approval preserves earlier results and the selected branch.
+- `- stop: input.valid is false` ends the workflow successfully with the current input if the condition matches. To return another result, use `condition` and `output` under `stop`, e.g. `output: steps.draft.output`. Without a stop, the workflow returns the current input. If the last step runs a decision, the workflow returns its answers.
+- A nested workflow has its own `context`, `original_input` and `steps`. A `stop` returns to the parent by default. If a child run ends as `skipped` or `failed`, the parent workflow ends with the same status. Resuming after approval preserves earlier results and the selected branch.
 
 Run `connic lint` to check IDs, references, fallback order, agent names and cycles. Exercise each path in tests, especially skipped steps, missing fields and early returns.
 
@@ -385,11 +386,11 @@ Every exact tool reference must resolve. A wildcard without a dot matches predef
 
 The tool limit in agent configuration is 200 per agent. Each function a `tools` entry resolves to counts once: `billing.*` counts every sync or async function defined in `tools/billing.py` whose name does not start with `_`, but not functions imported into that file, and a predefined or `api:` wildcard counts every tool it matches (`web_browser_*` is 15). A `connector:` reference counts each connector tool it matches. Generated `approval.inputs` tools count, and so do `search_tools` and `use_tool` once any tool is discoverable. `discoverable_tools`, MCP server tools, and the sandbox tool `run_code` don't count. `connic lint` reports an agent over the limit, and `connic test`, `connic dev`, and deploys reject it. For larger sets, move rarely used tools to `discoverable_tools`.
 
-Use `discoverable_tools` for tools the agent should find by natural-language search instead of loading upfront. It accepts the same exact references, wildcards, and conditions as `tools`. When any local or MCP tools are discoverable, connic provides `search_tools` and `use_tool` automatically; do not list them yourself. A function cannot appear in both `tools` and `discoverable_tools`, and exposed function names must be unique across both lists. A tool whose condition is false for the run doesn't show up in `search_tools` and can't be called. Tool hooks and `approval.tools` treat a discovered tool like one in `tools`; hooks see the tool's own name, not `use_tool`. `search_tools` matches the words of the query against tool names and descriptions, so descriptions must use the language the agent works in. If the model knows the name of a discoverable tool available to the run, it can call that tool directly. Searching takes an extra model step. Keep frequently used tools in `tools` and reserve discovery for large, rarely used sets.
+Use `discoverable_tools` for tools the agent should find by natural-language search instead of loading upfront. It accepts the same exact references, wildcards, and conditions as `tools`. When any local or MCP tools are discoverable, connic provides `search_tools` and `use_tool` automatically; do not list them yourself. A function cannot appear in both `tools` and `discoverable_tools`, and exposed function names must be unique across both lists. A tool whose condition is false for the run doesn't show up in `search_tools` and can't be called. Tool hooks and `guardrails.tools` treat a discovered tool like one in `tools`; hooks see the tool's own name, not `use_tool`. `search_tools` matches the words of the query against tool names and descriptions, so descriptions must use the language the agent works in. If the model knows the name of a discoverable tool available to the run, it can call that tool directly. Searching takes an extra model step. Keep frequently used tools in `tools` and reserve discovery for large, rarely used sets.
 
 ### Connector tools
 
-`connector:<key>.<tool>` references a tool of the connector with that key in the agent's environment, such as `connector:acme-jira.transition_issue`; the tool names are in each type's section of [connectors.md](connectors.md#agent-tools). `connector:<key>.*` takes every tool of the connector and `connector:<key>.get_*` the matching ones. They work in `tools` and `discoverable_tools`, with conditions like any tool, and need no trigger or result on the connector. The model sees `<key>__<tool>` (at most 64 characters, so long keys fail). Every key must belong to a connector of the environment: `connic lint` checks the files in `connectors/` and their tool names and warns about other keys, and the deploy checks every key against the target environment. Guard them in `approval.tools` and tool hooks by the `connector:<key>.<tool>` reference.
+`connector:<key>.<tool>` references a tool of the connector with that key in the agent's environment, such as `connector:acme-jira.transition_issue`; the tool names are in each type's section of [connectors.md](connectors.md#agent-tools). `connector:<key>.*` takes every tool of the connector and `connector:<key>.get_*` the matching ones. They work in `tools` and `discoverable_tools`, with conditions like any tool, and need no trigger or result on the connector. The model sees `<key>__<tool>` (at most 64 characters, so long keys fail). Every key must belong to a connector of the environment: `connic lint` checks the files in `connectors/` and their tool names and warns about other keys, and the deploy checks every key against the target environment. Guard them in `guardrails.tools` and tool hooks by the `connector:<key>.<tool>` reference.
 
 ### Full predefined-tool list
 
@@ -460,9 +461,9 @@ Active sessions can be viewed and deleted in the dashboard under **Storage > Ses
 
 `sandbox` gives an LLM agent the `run_code` tool. The model writes Python 3.14 code; the result is the value of the last expression plus printed output. The sandbox has the standard library modules asyncio, base64, bisect, collections, copy, csv, dataclasses, datetime, decimal, functools, hashlib, itertools, json, math, random, re, statistics, time, typing and unicodedata, and no io module (csv reads `text.splitlines()`). It has no network, file system, environment variables or other packages. Variables persist across `run_code` calls within one run. The sandbox starts empty when a run resumes after an approval. Each call allows 30 seconds of execution (excluding tool waits), 256 MiB of memory, 100,000 bytes of printed output and 100 tool calls. The result and printed output together can use up to 100,000 characters as JSON.
 
-File tools listed under `tools` remain directly callable. They are also async functions in `run_code` unless configured under `approval.tools`. Call them with keyword arguments. `file_read` returns `{"file": metadata, "content": bytes}`. `file_write` accepts text, bytes, or a run attachment via `input_file`. Access rules apply to both sandbox and direct calls.
+File tools listed under `tools` remain directly callable. They are also async functions in `run_code` unless listed under `guardrails.tools`. Call them with keyword arguments. `file_read` returns `{"file": metadata, "content": bytes}`. `file_write` accepts text, bytes, or a run attachment via `input_file`. Access rules apply to both sandbox and direct calls.
 
-`tool_code_mode: true` moves the agent's other tools into `run_code` as async functions with Python signatures built from their parameter schemas and return annotations, so the model fetches, filters and aggregates in one step and only the answer reaches the model. Use it for agents whose tasks chain several tool calls or handle large tool results; for agents that make one call per task it adds nothing. Calls from code run tool hooks, access rules and test mocks, and show in the trace under the `run_code` span. Tools in `approval.tools` or `approval.inputs`, MCP tools with an app UI, `app_publish`/`app_preview`, MCP connect-link tools and `web_browser_*` stay direct tools. To call a discoverable tool inside `run_code`, find it with `search_tools` and use the returned signature. Call other matches with `use_tool`. A tool named `run_code` collides with the sandbox and fails validation.
+`tool_code_mode: true` moves the agent's other tools into `run_code` as async functions with Python signatures built from their parameter schemas and return annotations, so the model fetches, filters and aggregates in one step and only the answer reaches the model. Use it for agents whose tasks chain several tool calls or handle large tool results; for agents that make one call per task it adds nothing. Calls from code run tool hooks, access rules and test mocks, and show in the trace under the `run_code` span. Tools in `guardrails.tools` or `approval.inputs`, MCP tools with an app UI, `app_publish`/`app_preview`, MCP connect-link tools and `web_browser_*` stay direct tools. To call a discoverable tool inside `run_code`, find it with `search_tools` and use the returned signature. Call other matches with `use_tool`. A tool named `run_code` collides with the sandbox and fails validation.
 
 A configured key path has to resolve to a non-empty value before the run starts, so `context.chat_id` needs to be populated in middleware (or come from `input.*` directly). Pull it from the raw connector payload — don't try to parse it out of the user's text message:
 
@@ -490,14 +491,23 @@ Use `coalesce` when every event means "re-check the current state" (status updat
 
 ## Approvals
 
-Gate specific tool calls behind a human decision in the dashboard.
+Set `mode: review` under `guardrails.tools` to require approval before a tool runs.
 
 ```yaml
-approval:
+guardrails:
   tools:
-    - charge_customer
-    - admin.delete: context.role == 'admin'    # condition: context.* or param.*
-    - refund: param.amount > 50                # gate only when the argument exceeds threshold
+    charge_customer:
+      - mode: review
+    admin.delete:
+      - condition: context.role == 'admin'
+        mode: review
+    refund:
+      - condition: param.amount > 50
+        mode: review
+        message: Approve this refund over 50?
+        timeout: 3600            # 30 to 604800 seconds
+        on_rejection: fail       # fail ends the run (default), continue skips the tool
+approval:
   inputs:
     - get_mfa:
         prompt: Use this tool when authentication requires an MFA code.
@@ -506,16 +516,13 @@ approval:
         params:
           - reason: str
           - account_email: str
-  timeout: 3600           # min 30s, max 604800s
-  message: "Approve this action"
-  on_rejection: fail      # fail = stop run (default); continue = skip the tool and keep going
 ```
 
-The run pauses at the gated tool call until a reviewer approves or rejects in **Dashboard → Approvals**. Approval conditions use `param.*` (the tool's arguments) and `context.*`; `input.*` is **not** valid here (unlike tool conditions in `tools:`). If a condition cannot be evaluated because a parameter or context value is missing, connic fails safe and requires approval.
+A reviewer approves or rejects the call in **Dashboard → Approvals**. The run pauses until the reviewer responds or the request times out. A tool rule can check the arguments (`param.*`), the run input (`input.*`) and `context.*`. If a missing parameter or context value prevents evaluation, the review still applies.
 
 Connector tools are gated by their reference, such as `connector:acme-jira.transition_issue`, one entry per tool (no wildcards); `param.*` reads the call's arguments. Gate every connector tool whose kind is `write`. Tool hooks also run around connector tools, with that reference as `tool_name`. Calls from code through `connector(key)` skip approvals and hooks.
 
-`approval.inputs` is available only on LLM agents. Each entry creates a tool that pauses for required human text and returns that text to the agent; no Python function or top-level `tools` entry is needed. Input-tool names must be unique ASCII identifiers of at most 64 characters, cannot be `search_tools` or `use_tool`, and cannot collide with `tools`, `discoverable_tools`, or `approval.tools`. Generated input tools count toward the 200-tool limit. `params` names must be unique ASCII identifiers, cannot be Python keywords or `context`, and use `str`, `int`, `float`, or `bool`; every declared parameter is required. `sensitive: true` masks the field and protects the response in storage and logs while still returning it to the model.
+`approval.inputs` is available only on LLM agents. Each entry creates a tool that pauses for required human text and returns that text to the agent; no Python function or top-level `tools` entry is needed. Input-tool names must be unique ASCII identifiers of at most 64 characters, cannot be `search_tools` or `use_tool`, and cannot collide with `tools`, `discoverable_tools`, or `guardrails.tools`. Generated input tools count toward the 200-tool limit. `params` names must be unique ASCII identifiers, cannot be Python keywords or `context`, and use `str`, `int`, `float`, or `bool`; every declared parameter is required. `sensitive: true` masks the field and protects the response in storage and logs while still returning it to the model.
 
 ## Cascading defaults with `_defaults.yaml`
 
@@ -551,10 +558,10 @@ Applied recursively as the chain is folded together:
 - **Scalars** (`model`, `temperature`, `system_prompt`, `timeout`, `reasoning_effort`, …) — deeper layer replaces shallower; the agent file replaces all.
 - **Dicts** (`access`, `lookups`, `retry_options`, `approval`, `session`, `concurrency`, `guardrails`, `access.database`, `access.files`, …) — recursive deep merge, per-key. Defaults can supply rules for some collections; an agent can add more without losing the inherited ones.
 - **Lists** — concat with dedup, so children **add to** rather than replace inherited lists:
-  - `tools`, `discoverable_tools`, `approval.tools` — dedup by tool ref. An agent re-declaring an inherited tool (e.g. with a different condition) overrides the inherited entry.
+  - `tools` and `discoverable_tools` merge by tool reference. An agent can override an inherited tool condition by declaring the tool again.
   - `approval.inputs` — dedup by input-tool name. A deeper declaration replaces the inherited configuration for that name.
   - `mcp_servers` — dedup by server `name`. An agent's full server config replaces the inherited one on collision.
-  - `guardrails.input`, `guardrails.output` — dedup by rule `name` if present; otherwise appended.
+  - `guardrails.input`, `guardrails.output` and each tool’s rules under `guardrails.tools` merge by rule `name`. Unnamed rules accumulate.
   - For `type: sequential`, merging `agents` removes duplicate names.
 
 Order in the final list: inherited entries first (root → deepest), then the agent's own, minus anything the agent re-declared.
@@ -591,10 +598,12 @@ system_prompt: "Refund only valid charges. Use the tools."
 tools:
   - billing.lookup_charge
   - billing.issue_refund
-approval:
+guardrails:
   tools:
-    - billing.issue_refund: param.amount > 50
-  timeout: 3600
+    billing.issue_refund:
+      - condition: param.amount > 50
+        mode: review
+        timeout: 3600
 ```
 
 Effective config for `refund-agent`: `model: connic/gpt-5.6-terra`, `temperature: 0`, the two inherited guardrails, and `tools: [audit.log_event, billing.lookup_charge, billing.issue_refund]`. The agent didn't redeclare `audit.log_event`, so it's inherited as-is.
@@ -611,4 +620,4 @@ Effective config for `refund-agent`: `model: connic/gpt-5.6-terra`, `temperature
 - Omitting `version`, `name`, or `description`, or omitting `model` / `system_prompt` from an LLM agent — the linter rejects the file. `description` is required and often forgotten. None of `name`, `description`, or `version` can be supplied by a `_defaults.yaml`; `name` and `description` are forbidden there entirely.
 - Setting `session.key` to a literal string instead of a `context.*` / `input.*` path.
 - Listing the same tool both unconditionally and conditionally — not allowed.
-- Using `input.*` in an `approval.tools` condition — only `param.*` and `context.*` are valid there. Conversely, using `param.*` in a `tools:` conditional — that's only valid in approvals.
+- Using `param.*` in a `tools` condition. Check call arguments in a `guardrails.tools` rule.

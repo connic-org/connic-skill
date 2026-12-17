@@ -87,7 +87,7 @@ Catches:
 
 Run this before every deploy. There is no `--json` flag; `lint` takes `--verbose` / `-v` and `--fix`.
 
-`connic lint --fix` first rewrites deprecated settings that have an exact replacement, then lints: connector files with `mode:` and `agents:`, environment overrides included (a file is written only when it deploys the same), `database`, `retrieval` and `files` as `access`, and MCP `oauth` as `credential`. Comments, key order, and indentation stay; comments on removed lines such as `mode:` stay where the line was. Connector files with `usage: agent_tool` or `middleware` links stay unchanged, since their agents change with them. For each such agent it names the `connector:<key>.<tool>` that replaces its tool or the `connector("<key>").<tool>()` call that replaces `send_connector`, the settings to pass, prompts that name the old tool, and the environments that had the link; after changing the agents, replace `mode` and `agents` as lint shows. It prints each rewritten file and what is left by hand: those links, settings inherited from `_defaults.yaml`, and voice files on the same number or line, which one connector can hold. `reasoning_budget` stays a warning.
+`connic lint --fix` first rewrites deprecated settings that have an exact replacement, then lints: connector files with `mode:` and `agents:`, environment overrides included (a file is written only when it deploys the same), `database`, `retrieval` and `files` as `access`, and MCP `oauth` as `credential`. It moves `approval.tools` to `guardrails.tools` and reports overrides that need a manual edit. It moves supported `config` fields onto each guardrail rule when none conflict. Comments, key order, and indentation stay; comments on removed lines such as `mode:` stay where the line was. Connector files with `usage: agent_tool` or `middleware` links stay unchanged, since their agents change with them. For each such agent it names the `connector:<key>.<tool>` that replaces its tool or the `connector("<key>").<tool>()` call that replaces `send_connector`, the settings to pass, prompts that name the old tool, and the environments that had the link; after changing the agents, replace `mode` and `agents` as lint shows. It prints each rewritten file and what is left by hand: those links, settings inherited from `_defaults.yaml`, and voice files on the same number or line, which one connector can hold. `reasoning_budget` stays a warning.
 
 ## `connic tools`
 
@@ -205,7 +205,7 @@ Set `app` and `end_user` together to run a case as an app visitor. `app` is the 
 
 - `output` — the agent's output. JSON-parsed when the agent returned valid JSON, otherwise the raw string. So both `output.id == 10` and `"hi" in output` are valid shapes depending on what the agent returns.
 - `error` — the run's error string, or `null` when the run did not error.
-- `status` — one of `"completed"`, `"failed"`, `"cancelled"`, `"blocked"` (an input/output guardrail intercepted the run), `"awaiting_approval"`.
+- `status` — one of `"completed"`, `"failed"`, `"cancelled"`, `"skipped"`, `"blocked"` (an input/output guardrail intercepted the run), `"awaiting_approval"`.
 - `context` — the builder's mutable dict, or `{}` when the case has no builder.
 
 **Short-circuit semantics:** by default an agent error fails the case immediately with `agent error: <message>` and the expression is not evaluated. Referencing `error` or `status` in `expected_result` opts the case out of that short-circuit — the expression becomes the source of truth, so assertions like `status == "blocked"` or `status == "failed" and "timed out" in error` work as expected. `"x" in error` against a successful run (where `error` is `null`) evaluates to `false` rather than raising.
@@ -384,10 +384,10 @@ approval_decisions:
     response: "012345"
 ```
 
-- `tool` is the canonical tool ref or a name from `approval.inputs`. Optional `params` is a safe expression with `params`, builder `context`, `true`, `false`, and `null` bindings; omit it to match any parameters for that tool.
+- For `tool`, use the tool reference or the name from `approval.inputs`. Use `__input__` or `__output__` for guardrail reviews and `__decision__` for workflow questions. Optional `params` is a safe expression with `params`, builder `context`, `true`, `false`, and `null` bindings; omit it to match any parameters for that tool.
 - `decision` is `approve`, `reject`, or `timeout`; `reason` is optional. For a tool from `approval.inputs`, `approve` requires a nonblank `response` string of at most 16,384 characters, which becomes the tool result. Omit `response` for `reject` and `timeout`. Rejections and timeouts honor the approval's `on_rejection` setting, so they either terminate the run or resume it with rejection context.
 - Each entry is consumed at most once per invocation.
-- With `strict_approval_decisions: false` (the default), an unmatched pending approval returns `status == "awaiting_approval"`, and unused entries are ignored.
+- With `strict_approval_decisions: false` (the default), an unmatched pending approval returns `status == "awaiting_approval"`, and unused entries are ignored. If the test passes at that pause, connic marks the test run `completed` without submitting a decision or resuming it.
 - Set `strict_approval_decisions: true` per case or in `defaults` to fail on unmatched pending approvals and unused entries.
 
 ### Mocking tools
@@ -449,7 +449,7 @@ Only `type: custom` guardrails are eligible. For an input guardrail named `domai
 2. `guardrail_input`
 3. `guardrail`
 
-Output guardrails use the equivalent `guardrail_output_<name>` → `guardrail_output` → `guardrail` ladder. Each handler mirrors the real `(content, context) -> GuardrailResult` contract. Non-alphanumeric runs in a guardrail name normalize to `_`, so `domain-check` resolves `guardrail_input_domain_check`. Built-in guardrails always run for real.
+For output or tool guardrails, replace `input` with `output` or `tool` in the first two names. Each handler mirrors the real `(content, context) -> GuardrailResult` contract. Non-alphanumeric runs in a guardrail name normalize to `_`, so `domain-check` resolves `guardrail_input_domain_check`. Built-in guardrails always run for real.
 
 ```yaml
 # tests/customer-agent.yaml

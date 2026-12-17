@@ -48,7 +48,7 @@ Output schemas apply only to LLM agents.
 
 ## Guardrails
 
-Run at request entry (input) and response exit (output). Configured under `guardrails:` in the agent YAML.
+Set rules in the agent YAML under `guardrails.input` for requests, `guardrails.tools` for individual tool calls and `guardrails.output` for replies.
 
 **Ordering matters.** The normal flow is input → input guardrails → `before` middleware → agent execution → `after` middleware → output guardrails → `cleanup` middleware → response. Input guardrails therefore cannot see values that middleware sets on `context` — `context["user_id"]`, `context["permissions"]`, anything you hydrate from a JWT — because none of it is populated yet. Input guardrails see the raw `content` string (plus auto-populated system fields such as `context["payload"]` and `run_id`). Output guardrails run after `after` middleware, so they see its final response and the fully enriched `context`.
 
@@ -62,18 +62,18 @@ Concrete consequences:
 guardrails:
   input:
     - type: prompt_injection
-      mode: block                    # block | warn
+      mode: block                    # block | warn | review
     - type: pii
-      mode: redact                   # block | warn | redact
+      mode: redact                   # block | warn | review | redact
       config:
         entities: [email, phone, ssn, credit_card, iban, ip_address, api_key]
     - type: topic_restriction
-      mode: block                    # block | warn (no redact)
+      mode: block                    # block | warn | review (no redact)
       config:
         allowed_topics: [support, billing]
         off_topic_message: "I can only help with support or billing."
     - type: regex
-      mode: block                    # block | warn (no redact)
+      mode: block                    # block | warn | review (no redact)
       config:
         patterns:
           - pattern: "secret.*"
@@ -92,7 +92,7 @@ guardrails:
     - type: moderation
       mode: block
     - type: pii_leakage
-      mode: redact                   # block | warn | redact
+      mode: redact                   # block | warn | review | redact
       config:
         entities: [ssn, credit_card, api_key]
     - type: system_prompt_leakage
@@ -111,11 +111,11 @@ guardrails:
 
 ### Modes
 
-- `block` — stop the run and return a rejection message.
+- `block` rejects the request or replaces the response with a rejection message. For tool calls, the agent receives an error and can continue without executing the tool.
 - `warn` — log it and continue.
-- `redact` — replace each detected entity with a type-specific placeholder (`[EMAIL_REDACTED]`, `[SSN_REDACTED]`, `[CREDIT_CARD_REDACTED]`, …) and continue. **Only valid for `pii` and `pii_leakage`** — all other types only support `block` and `warn`.
+- `redact` replaces each detected entity with a placeholder such as `[EMAIL_REDACTED]`, `[SSN_REDACTED]` or `[CREDIT_CARD_REDACTED]` and continues. Only input and output rules of type `pii` or `pii_leakage` can redact content.
 
-Every guardrail evaluation is recorded as a trace span. Violations appear in the trace timeline with the rule name, status, direction, provider, and detection details. A guardrail span has status `passed`, `blocked`, `warned`, or `redacted` and direction `input` or `output`.
+Every guardrail evaluation is recorded as a trace span. Violations appear in the trace timeline with the rule name, status, direction, provider, and detection details. A guardrail span has status `passed`, `blocked`, `warned`, `review` or `redacted` and direction `input`, `tool` or `output`.
 
 ### Built-in types
 
@@ -123,7 +123,9 @@ Every guardrail evaluation is recorded as a trace span. Violations appear in the
 
 **Output**: `moderation`, `pii_leakage`, `system_prompt_leakage`, `data_exfiltration`, `relevance`, `regex`, `custom`.
 
-`topic_restriction` and `relevance` make an additional LLM call per run, which adds latency to the perceived response time.
+Tool rules can run built-in or custom checks on the call arguments. See [Approvals](agent-yaml.md#approvals) for conditional reviews.
+
+`topic_restriction` and `relevance` use the agent model by default. Set `model` or `config.model` on the rule to choose another model.
 
 ### Provider-backed guardrails
 
@@ -138,18 +140,18 @@ guardrails:
         provider: lakera         # default | lakera (for prompt_injection)
 ```
 
-Available providers vary by type: `moderation` supports `openai` and `perspective`; `prompt_injection` supports `lakera`. `topic_restriction` and `relevance` are LLM classifiers: choose their model with `config.model`, which defaults to the agent model, rather than `config.provider`. The remaining built-in types do not need a provider setting.
+Available providers vary by type: `moderation` supports `openai` and `perspective`; `prompt_injection` supports `lakera`. The remaining built-in types do not need a provider setting.
 
 ### Common config fields
 
-- `mode`: `block` | `warn` | `redact` (per-type, see above).
-- `rejection_message`: string shown to the caller when `mode: block` fires.
-- `fail_run`: `true` to mark a blocked run as `status: failed` instead of `completed`. Default `false`.
+- `mode` accepts `block`, `warn`, `review` or `redact` (see [Modes](#modes)).
+- `rejection_message` sets the reply for a blocked input or output.
+- `fail_run: true` marks a run blocked on input or output as `failed`. The default is `completed`.
 - `off_topic_message` (topic_restriction only): the canned response.
 
 ### Type-specific config
 
-| Type | Direction | Important `config` fields |
+| Type | Typical direction | Important `config` fields |
 | --- | --- | --- |
 | `prompt_injection` | input | `sensitivity: low \| medium \| high` (default `medium`); optional `provider: lakera` |
 | `pii` | input | `entities`: any of `email`, `phone`, `ssn`, `credit_card`, `iban`, `ip_address`, `api_key`, `de_tax_id`, `de_vat_id`, `de_social_security`, `de_id_card`, `de_passport` (default all). Card, IBAN, tax ID, VAT ID and social security numbers must pass their check digit; tax IDs, ID card and passport numbers, and digit-only phone numbers need a context word before them (`Steuer-ID`, `Ausweis`, `Tel.`) |
@@ -201,9 +203,9 @@ async def check(content: str, context: dict) -> GuardrailResult:
     return GuardrailResult(passed=True)
 ```
 
-The `check` function can be synchronous or asynchronous, and its signature is **exactly** `(content: str, context: dict)` — no `config` argument is passed in. `GuardrailResult` fields are `passed: bool`, `message: Optional[str]`, `details: Optional[dict]`. For output guardrails, `content` is the agent's response text. For redaction, use the built-in `pii`/`pii_leakage` types (they handle replacement internally) — there's no custom redact path.
+The `check` function can be synchronous or asynchronous, and its signature is **exactly** `(content: str, context: dict)` — no `config` argument is passed in. `GuardrailResult` fields are `passed: bool`, `message: Optional[str]`, `details: Optional[dict]`. `content` holds the response text for output rules and the call arguments as a JSON string for tool rules. Only the built-in `pii` and `pii_leakage` types support redaction.
 
-`print`, `sys.stderr`, and stdlib `logging` output is captured under `guardrail.<name>` in Logs and the run detail. If a custom guardrail raises, connic logs the traceback under that source and handles it as a guardrail violation according to the rule's mode: `warn` continues processing, while `block` stops processing and returns the configured rejection message.
+`print`, `sys.stderr`, and stdlib `logging` output is captured under `guardrail.<name>` in Logs and the run detail. If a custom guardrail raises, connic logs the traceback under that source and handles it as a violation according to the rule's [mode](#modes).
 
 ## MCP servers
 

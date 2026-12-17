@@ -123,7 +123,7 @@ The left column is what to look for in the source; the right column is what repl
 | In the source | On connic |
 | --- | --- |
 | Moderation calls, keyword or regex filters, prompt-leak checks | Guardrails: `prompt_injection`, `pii`, `moderation`, `regex`, `topic_restriction`, `system_prompt_leakage` |
-| "Ask a human if the amount is over X", admin review queues | `approval.tools` with `param.*` conditions |
+| "Ask a human if the amount is over X", admin review queues | `mode: review` under `guardrails.tools` with a `param.*` condition |
 | Asking the user for a code or confirmation text mid-run | `approval.inputs` |
 | Logging, tracing, and cost tracking code or services | Built-in run traces, logs, and dashboards; set `context["customer_id"]` in middleware for cost per customer |
 | Eval scripts, golden datasets | `tests/*.yaml` as the deploy gate, plus judges |
