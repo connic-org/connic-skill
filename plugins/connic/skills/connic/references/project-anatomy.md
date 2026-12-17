@@ -28,6 +28,8 @@ my-project/
 │   └── invoice.json
 ├── guardrails/                # *.py — custom guardrail modules
 │   └── domain_check.py
+├── decisions/                 # optional <name>.yaml questions for connic/decision-1 (flat, no nesting)
+│   └── support-triage.yaml
 ├── connectors/                # *.yaml connectors, applied by deploys (flat, no nesting)
 │   └── order-events.yaml
 ├── assets/                    # optional MP3 and WAV audio, such as hold audio
@@ -44,7 +46,7 @@ my-project/
     └── mocks/                  # *.py — custom-code replacements referenced by mocks:
 ```
 
-`connic init` creates `agents/`, `tools/`, `middleware/`, `schemas/`, plus `.gitignore`, `requirements.txt`, and a `README.md` containing an example agent. It does **not** create a `.connic` file (that's `connic login`'s job) and it does **not** drop a stub agent on disk. Add `--skill` to install the connic skill under `.agents/skills/connic/` and `.claude/skills/connic/`. Add `hooks/`, `guardrails/`, `tests/`, `connectors/`, `assets/`, `retrieval/`, `apps/` as you need them.
+`connic init` creates `agents/`, `tools/`, `middleware/`, `schemas/`, plus `.gitignore`, `requirements.txt`, and a `README.md` containing an example agent. It does **not** create a `.connic` file (that's `connic login`'s job) and it does **not** drop a stub agent on disk. Add `--skill` to install the connic skill under `.agents/skills/connic/` and `.claude/skills/connic/`. Add `hooks/`, `guardrails/`, `decisions/`, `tests/`, `connectors/`, `assets/`, `retrieval/`, `apps/` as you need them.
 
 ## Auto-discovery rules
 
@@ -59,6 +61,7 @@ These are how files wire up. There is no central manifest — the layout *is* th
 | `tools/<module>.py` with function `foo` | Reference as `<module>.foo` in an agent's `tools:` list. Nested: `tools/math/calc.py::add` → `math.calc.add`. Wildcards (`module.*`, `module.search_*`) supported. |
 | `schemas/<name>.json` | Reference as `output_schema: <name>` in an agent. Valid JSON Schema (subset — see [guardrails-schemas-mcp.md](guardrails-schemas-mcp.md#output-schemas)). |
 | `guardrails/<name>.py` | Reference as `name: <name>` inside a `guardrails: - type: custom` block — filename must match exactly. |
+| `decisions/<name>.yaml` | Declares one decision: questions for `connic/decision-1`. Workflows ask it with `decide: <name>`, guardrails with `use: <name>.<question>`, code with `decide("<name>", input=...)`. See [Decisions](decisions.md). |
 | `connectors/<key>.yaml` | Declares one connector; the file name is its key and identity. Deploys create, update, or retire it per environment. See [Connectors in code](connectors.md#connectors-in-code). |
 | `apps/<key>.yaml` | Declares one app; the file name is its key. `build` requires sources in `apps/<key>/`; with `instances_only: true`, both can be omitted. See [Apps](apps.md). |
 | `retrieval/<folders>/<file>` | One Retrieval entry per file: folders form the namespace, the file name is the entry ID. Activations and rollbacks sync the environment's entries from code to the deployment's files. See [Retrieval in code](platform.md#retrieval-in-code). |

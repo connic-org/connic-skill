@@ -65,36 +65,30 @@ guardrails:
       mode: block                    # block | warn | review
     - type: pii
       mode: redact                   # block | warn | review | redact
-      config:
-        entities: [email, phone, ssn, credit_card, iban, ip_address, api_key]
+      entities: [email, phone, ssn, credit_card, iban, ip_address, api_key]
     - type: topic_restriction
       mode: block                    # block | warn | review (no redact)
-      config:
-        allowed_topics: [support, billing]
-        off_topic_message: "I can only help with support or billing."
+      allowed_topics: [support, billing]
+      off_topic_message: "I can only help with support or billing."
     - type: regex
       mode: block                    # block | warn | review (no redact)
-      config:
-        patterns:
-          - pattern: "secret.*"
-            message: "Request blocked."
+      patterns:
+        - pattern: "secret.*"
+          message: "Request blocked."
     - type: moderation
       mode: block
-      config:
-        categories: [hate, harassment, self_harm, violence, sexual, illegal_activity, dangerous_instructions]
+      categories: [hate, harassment, self_harm, violence, sexual, illegal_activity, dangerous_instructions]
     - type: custom
       name: domain_check             # guardrails/domain_check.py
       mode: block
-      config:
-        fail_run: true               # mark blocked runs as 'failed' instead of 'completed'
+      fail_run: true                 # mark blocked runs as 'failed' instead of 'completed'
 
   output:
     - type: moderation
       mode: block
     - type: pii_leakage
       mode: redact                   # block | warn | review | redact
-      config:
-        entities: [ssn, credit_card, api_key]
+      entities: [ssn, credit_card, api_key]
     - type: system_prompt_leakage
       mode: block
     - type: data_exfiltration
@@ -103,17 +97,34 @@ guardrails:
       mode: warn
     - type: regex
       mode: block
-      config:
-        patterns:
-          - pattern: "internal-only"
-            message: "Output contains internal-only content"
+      patterns:
+        - pattern: "internal-only"
+          message: "Output contains internal-only content"
 ```
+
+Older files nest these settings under `config:`. That still loads, and `connic lint --fix` moves them onto the rule. A setting can't appear in both places.
 
 ### Modes
 
 - `block` rejects the request or replaces the response with a rejection message. For tool calls, the agent receives an error and can continue without executing the tool.
 - `warn` — log it and continue.
 - `redact` replaces each detected entity with a placeholder such as `[EMAIL_REDACTED]`, `[SSN_REDACTED]` or `[CREDIT_CARD_REDACTED]` and continues. Only input and output rules of type `pii` or `pii_leakage` can redact content.
+- `review` — pause the run until a person approves or rejects in **Project → Approvals**. `on_rejection` sets what a rejection does; see [Questions in guardrails](decisions.md#questions-in-guardrails).
+
+### Decision questions
+
+A rule can ask `connic/decision-1` a question about the request (input), the reply (output), or a tool call's parameters (`guardrails.tools.<tool-ref>`) instead of naming a `type`:
+
+```yaml
+guardrails:
+  input:
+    - check: Does the message ask for another customer's data?
+      mode: block
+      min_confidence: 0.7
+      on_uncertain: review       # a person decides when the answer is uncertain
+```
+
+A `check` triggers the rule on yes; `classify` and `score` need a `when` expression, and `use: <decision>.<question>` asks a question from `decisions/`. See [decisions.md](decisions.md#questions-in-guardrails) for all fields.
 
 Every guardrail evaluation is recorded as a trace span. Violations appear in the trace timeline with the rule name, status, direction, provider, and detection details. A guardrail span has status `passed`, `blocked`, `warned`, `review` or `redacted` and direction `input`, `tool` or `output`.
 
@@ -125,33 +136,32 @@ Every guardrail evaluation is recorded as a trace span. Violations appear in the
 
 Tool rules can run built-in or custom checks on the call arguments. See [Approvals](agent-yaml.md#approvals) for conditional reviews.
 
-`topic_restriction` and `relevance` use the agent model by default. Set `model` or `config.model` on the rule to choose another model.
+`topic_restriction` and `relevance` use the agent model by default. Set `model` on the rule to choose another model.
 
 ### Provider-backed guardrails
 
-Configure a supported managed provider with `config.provider`:
+Configure a supported managed provider with `provider`:
 
 ```yaml
 guardrails:
   input:
     - type: prompt_injection
       mode: block
-      config:
-        provider: lakera         # default | lakera (for prompt_injection)
+      provider: lakera           # default | lakera (for prompt_injection)
 ```
 
-Available providers vary by type: `moderation` supports `openai` and `perspective`; `prompt_injection` supports `lakera`. The remaining built-in types do not need a provider setting.
+Available providers vary by type: `moderation` supports `openai` and `perspective`; `prompt_injection` supports `lakera`. With `model: connic/decision-1`, `topic_restriction` and `relevance` return a confidence score and accept `min_confidence` and `on_uncertain`. `topic_restriction` then needs `allowed_topics` or `blocked_topics`. The remaining built-in types do not need a provider setting.
 
-### Common config fields
+### Common rule fields
 
 - `mode` accepts `block`, `warn`, `review` or `redact` (see [Modes](#modes)).
 - `rejection_message` sets the reply for a blocked input or output.
 - `fail_run: true` marks a run blocked on input or output as `failed`. The default is `completed`.
 - `off_topic_message` (topic_restriction only): the canned response.
 
-### Type-specific config
+### Type-specific settings
 
-| Type | Typical direction | Important `config` fields |
+| Type | Typical direction | Important settings |
 | --- | --- | --- |
 | `prompt_injection` | input | `sensitivity: low \| medium \| high` (default `medium`); optional `provider: lakera` |
 | `pii` | input | `entities`: any of `email`, `phone`, `ssn`, `credit_card`, `iban`, `ip_address`, `api_key`, `de_tax_id`, `de_vat_id`, `de_social_security`, `de_id_card`, `de_passport` (default all). Card, IBAN, tax ID, VAT ID and social security numbers must pass their check digit; tax IDs, ID card and passport numbers, and digit-only phone numbers need a context word before them (`Steuer-ID`, `Ausweis`, `Tel.`) |
@@ -173,11 +183,10 @@ guardrails:
   input:
     - type: topic_restriction
       mode: block
-      config:
-        allowed_topics: [support, billing]
+      allowed_topics: [support, billing]
 ```
 
-`run_after_on_block` is a top-level guardrails key (a sibling of `input`/`output`), not a per-rule `config` field.
+`run_after_on_block` is a top-level guardrails key (a sibling of `input`/`output`), not a rule setting.
 
 ### Custom guardrails
 

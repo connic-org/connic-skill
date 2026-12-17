@@ -108,6 +108,10 @@ def gated(resource: str, context: dict) -> str:
 
 These Python exceptions apply to project code. Errors from a remote MCP server are returned to the LLM as tool failures instead. If parallel project tool calls raise `StopProcessing`, the first one observed ends the run.
 
+### Decisions
+
+`from connic import decide` asks `connic/decision-1` yes/no, category, and score questions from a tool or middleware: `await decide("support-triage", input=text)` for a file in `decisions/`, or `decide.check(...)`, `decide.classify(...)`, `decide.score(...)` for one question. Read `answer.value` and `answer.uncertain` explicitly; using an answer as a boolean raises `TypeError`. See [decisions.md](decisions.md#decide-in-code).
+
 ### Logging
 
 `print(...)` is captured at INFO level, writes to `sys.stderr` at ERROR, and stdlib `logging` at the level you called. Logger names must start with `tools.`, `middleware.`, `hooks.`, or `guardrails.`; `logging.getLogger(__name__)` naturally does so for discovered project modules. Lines appear in **Dashboard → Logs** and the run detail with a source such as `tool.<tool_name>`, `middleware.before`, `hook.<tool_name>`, or `guardrail.<name>`. connic retains up to 500 lines per run. Unhandled custom-code exceptions capture the traceback; intentional `StopProcessing` and `AbortTool` control flow does not log as an error. Environment redaction can replace configured, case-sensitive JSON paths in new structured log records. Serialize the object with `json.dumps(...)` and log that JSON string without a text prefix. Plain text, invalid JSON, and JSON embedded in a longer message are not redacted, so do not log secrets in those forms.

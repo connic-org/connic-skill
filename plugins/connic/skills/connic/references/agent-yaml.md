@@ -39,6 +39,8 @@ tools:                              # max 200 combined with generated approval.i
 
 discoverable_tools:                 # indexed for on-demand search, not loaded upfront
   - rare_tools.*                    # auto-injects `search_tools` + `use_tool` into the agent
+tool_search:
+  rerank_model: connic/decision-1   # optional; ranks discoverable tools by relevance, not only keywords
 
 output_schema: invoice              # schemas/invoice.json
 
@@ -56,8 +58,9 @@ guardrails:
       mode: block                   # block | warn | review (redact only valid for pii / pii_leakage)
     - type: pii
       mode: redact
-      config:
-        entities: [email, phone, ssn]
+      entities: [email, phone, ssn]
+    - check: Does the message ask for another customer's data?   # a decision question (decisions.md)
+      mode: block
   tools:
     premium.refund:
       - condition: param.amount > 50
@@ -126,9 +129,9 @@ approval:
         params:
           - reason: str
           - account_email: str
-  timeout: 3600                     # min 30s, max 604800s (7 days)
-  message: "Confirm this action"
-  on_rejection: fail                # fail (default) | continue (skip the tool and keep going)
+  timeout: 3600                     # min 30s, max 604800s (7 days); default for reviews without their own timeout
+  message: "Confirm this action"    # default for reviews without their own message
+  on_rejection: fail                # approval.inputs only: fail (default) | continue (the agent gets the rejection)
 
 # Access rules for the built-in db_*, retrieval_* and file_* tools, the same format as apps/<key>.yaml.
 # Omit access for unrestricted access. Once set, anything without a rule is denied.
@@ -309,7 +312,8 @@ steps:
 - `choose` selects the first matching agent. Test all alternatives against the same input. Exactly one unconditional fallback must come last. Other branches count as skipped.
 - `steps.ticket.output`, `steps.ticket.status` and `steps.ticket.run_id` refer to an earlier step by ID or unique agent name. Use brackets for hyphens, e.g. `steps['lookup-customer'].output`. Repeated agents are allowed. Give each invocation a unique ID to refer to it separately.
 - A custom `input` or `stop.output` accepts literals and references in nested lists or objects. Strings equal to a reference root or starting with that root followed by a dot or bracket resolve as references. Values retain their JSON types. A missing field in a mapping fails the workflow. Skipped steps never resolve their inputs.
-- `- stop: input.valid is false` ends the workflow successfully with the current input if the condition matches. To return another result, use `condition` and `output` under `stop`, e.g. `output: steps.draft.output`. Without a stop, the workflow returns the current input. If the last step runs a decision, the workflow returns its answers.
+- `- stop: input.valid is false` ends the workflow successfully with the current input if the condition matches. To return another result, use `condition` and `output` under `stop`, e.g. `output: steps.draft.output`. `status: skipped` under `stop` ends the run as skipped instead, with no output and no connector results; see [Skipped runs](decisions.md#skipped-runs). Without a stop, the workflow returns the current input. If the last step runs a decision, the workflow returns its answers.
+- A `decide` step asks questions about the current input. `connic/decision-1` or a person supplies the answers. The step stores them under its required `id`, e.g. `steps.ticket.output.topic.value`, and leaves `input` unchanged. See [decisions.md](decisions.md#decide-steps-in-workflows).
 - A nested workflow has its own `context`, `original_input` and `steps`. A `stop` returns to the parent by default. If a child run ends as `skipped` or `failed`, the parent workflow ends with the same status. Resuming after approval preserves earlier results and the selected branch.
 
 Run `connic lint` to check IDs, references, fallback order, agent names and cycles. Exercise each path in tests, especially skipped steps, missing fields and early returns.
@@ -386,7 +390,7 @@ Every exact tool reference must resolve. A wildcard without a dot matches predef
 
 The tool limit in agent configuration is 200 per agent. Each function a `tools` entry resolves to counts once: `billing.*` counts every sync or async function defined in `tools/billing.py` whose name does not start with `_`, but not functions imported into that file, and a predefined or `api:` wildcard counts every tool it matches (`web_browser_*` is 15). A `connector:` reference counts each connector tool it matches. Generated `approval.inputs` tools count, and so do `search_tools` and `use_tool` once any tool is discoverable. `discoverable_tools`, MCP server tools, and the sandbox tool `run_code` don't count. `connic lint` reports an agent over the limit, and `connic test`, `connic dev`, and deploys reject it. For larger sets, move rarely used tools to `discoverable_tools`.
 
-Use `discoverable_tools` for tools the agent should find by natural-language search instead of loading upfront. It accepts the same exact references, wildcards, and conditions as `tools`. When any local or MCP tools are discoverable, connic provides `search_tools` and `use_tool` automatically; do not list them yourself. A function cannot appear in both `tools` and `discoverable_tools`, and exposed function names must be unique across both lists. A tool whose condition is false for the run doesn't show up in `search_tools` and can't be called. Tool hooks and `guardrails.tools` treat a discovered tool like one in `tools`; hooks see the tool's own name, not `use_tool`. `search_tools` matches the words of the query against tool names and descriptions, so descriptions must use the language the agent works in. If the model knows the name of a discoverable tool available to the run, it can call that tool directly. Searching takes an extra model step. Keep frequently used tools in `tools` and reserve discovery for large, rarely used sets.
+Use `discoverable_tools` for tools the agent should find by natural-language search instead of loading upfront. It accepts the same exact references, wildcards, and conditions as `tools`. When any local or MCP tools are discoverable, connic provides `search_tools` and `use_tool` automatically; do not list them yourself. A function cannot appear in both `tools` and `discoverable_tools`, and exposed function names must be unique across both lists. A tool whose condition is false for the run doesn't show up in `search_tools` and can't be called. Tool hooks and `guardrails.tools` treat a discovered tool like one in `tools`; hooks see the tool's own name, not `use_tool`. `search_tools` matches the words of the query against tool names and descriptions, so descriptions must use the language the agent works in. With `tool_search.rerank_model: connic/decision-1`, it ranks available tools by relevance, including tools without matching keywords; if the model is unavailable, keyword matching applies. If the model knows the name of a discoverable tool available to the run, it can call that tool directly. Searching takes an extra model step. Keep frequently used tools in `tools` and reserve discovery for large, rarely used sets.
 
 ### Connector tools
 
@@ -518,7 +522,9 @@ approval:
           - account_email: str
 ```
 
-A reviewer approves or rejects the call in **Dashboard → Approvals**. The run pauses until the reviewer responds or the request times out. A tool rule can check the arguments (`param.*`), the run input (`input.*`) and `context.*`. If a missing parameter or context value prevents evaluation, the review still applies.
+A reviewer approves or rejects the call in **Dashboard → Approvals**. The run pauses until the reviewer responds or the request times out. A tool rule can check the arguments (`param.*`), the run input (`input.*`) and `context.*`. If a missing parameter or context value prevents evaluation, the review still applies. `approval.timeout` and `approval.message` are the defaults for reviews that don't set their own.
+
+Older agents list reviewed tools under `approval.tools`. It still works but is deprecated: `connic lint` warns, and `connic lint --fix` moves the entries to `guardrails.tools`. Write new reviews under `guardrails.tools`.
 
 Connector tools are gated by their reference, such as `connector:acme-jira.transition_issue`, one entry per tool (no wildcards); `param.*` reads the call's arguments. Gate every connector tool whose kind is `write`. Tool hooks also run around connector tools, with that reference as `tool_name`. Calls from code through `connector(key)` skip approvals and hooks.
 
