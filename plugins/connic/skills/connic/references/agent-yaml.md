@@ -12,7 +12,7 @@ This YAML configures a connic agent, separate from the plugin's bundled connic M
 version: "1.0"
 name: support-assistant            # kebab-case; filename should match but isn't required to
 type: llm                          # default; can be omitted
-model: connic/glm-5.2              # exact connic catalog ID; no provider key
+model: connic/glm-5.2-fast         # exact connic catalog ID; no provider key
 fallback_model: anthropic/claude-sonnet-4-6   # BYOK fallback; uses Project credentials
 description: "Customer support agent with billing access"   # REQUIRED
 
@@ -25,7 +25,7 @@ temperature: 0.1                   # default 1.0; range 0.0–2.0
 timeout: 45                        # seconds for one run; minimum 5; no default; capped by the plan's run timeout (connic.co/pricing)
 max_iterations: 8                  # default 100; minimum 1
 max_concurrent_runs: 20            # default 1; minimum 1
-reasoning_effort: medium           # auto is the default; supported overrides are model-specific
+reasoning_effort: high             # auto is the default; supported overrides are model-specific
 reasoning_budget: 4096             # optional; only for models that accept a raw token budget
 
 tools:                              # max 200 combined with generated approval.inputs tools; MCP server tools and discoverable_tools don't count
@@ -303,7 +303,7 @@ steps:
 ```
 
 - A name runs unconditionally. Use `- agent-name: expression` for a conditional step. For a custom payload or step ID, use `agent` with optional `id`, `condition` and `input`. Use this extended form for conditional agents named `agent`, `id`, `condition`, `input`, `choose` or `stop`.
-- `input` starts with the trigger payload and changes to the last completed agent's output. `original_input` always holds the initial request. `context` belongs to this workflow and can be set in its own before middleware. Child contexts stay separate. If the classifier determines premium status, use `input.is_premium is true` immediately after it or `steps.ticket.output.is_premium is true` later.
+- `original_input` holds the workflow input after input guardrails run. `input` starts with that value and changes to the last completed agent's output. `context` belongs to this workflow and can be set in its own before middleware. Child contexts stay separate. If the classifier determines premium status, use `input.is_premium is true` immediately after it or `steps.ticket.output.is_premium is true` later.
 - Conditions use the tool expression grammar with workflow bindings. Check booleans with `is true`. Missing fields make a condition false. A skipped step leaves `input` unchanged, creates no child run and has `status: skipped`, `output: null` and `run_id: null`. A completed step has `status: completed` even if it returned null.
 - `choose` selects the first matching agent. Test all alternatives against the same input. Exactly one unconditional fallback must come last. Other branches count as skipped.
 - `steps.ticket.output`, `steps.ticket.status` and `steps.ticket.run_id` refer to an earlier step by ID or unique agent name. Use brackets for hyphens, e.g. `steps['lookup-customer'].output`. Repeated agents are allowed. Give each invocation a unique ID to refer to it separately.
@@ -315,7 +315,7 @@ Run `connic lint` to check IDs, references, fallback order, agent names and cycl
 
 ## Tool agent
 
-Wraps a single custom Python tool under `tools/` with no LLM. Predefined tools, `api:` tools, and wildcard references cannot be a tool agent's body. The tool function **must declare a `payload` parameter and may declare `context`**. No other parameters are permitted, including defaulted parameters. connic calls it with the normalized payload dict and injects `context` when declared. It never expands payload keys into separate arguments. JSON objects arrive as-is, while decoded non-object values are wrapped as `{"input": <value>}`. In a workflow, the tool's JSON-compatible return value keeps its type for the next step. The run appears in the dashboard with its input, output, and timing, but no model is invoked.
+Wraps a single custom Python tool under `tools/` with no LLM. Predefined tools, `api:` tools, and wildcard references cannot be a tool agent's body. The tool function **must declare a `payload` parameter and may declare `context`**. No other parameters are permitted, including defaulted parameters. connic calls it with the normalized payload dict and injects `context` when declared. It never expands payload keys into separate arguments. JSON objects arrive as-is, while decoded non-object values are wrapped as `{"input": <value>}`. A workflow passes the tool's result to the next step as a JSON value. It parses strings that contain a JSON object or array. The run appears in the dashboard with its input, output, and timing, but no model is invoked.
 
 ```yaml
 version: "1.0"
@@ -337,7 +337,7 @@ When you need *some* deterministic logic alongside an LLM, you don't have to dro
 
 Format: `provider/model-name`. Models can be connic-managed or BYOK:
 
-- `connic/glm-5.2` — connic-managed, EU-hosted, billed against Project credit; no provider key
+- `connic/glm-5.2-fast` (connic-managed, EU-hosted, billed against project credit, no provider key)
 - `openai/gpt-4o`, `openai/gpt-5.2`
 - `gemini/gemini-2.5-pro`, `gemini/gemini-2.5-flash`
 - `anthropic/claude-opus-4-7`, `anthropic/claude-sonnet-4-6`
