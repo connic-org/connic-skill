@@ -284,7 +284,7 @@ By default `before` runs once. On `type: tool` and `type: workflow` operation re
 
 ### Cleanup after every run
 
-`after` only runs when the agent finishes. To release what `before` set up (a lock, a claimed record), define `cleanup(run, context)`. It runs when the run ends, even if `before` stopped or failed. `run` is `{"status": "completed" | "failed" | "cancelled", "error": str | None, "output": str}`. A timeout counts as `failed`. For a `StopProcessing` stop or a skipped workflow, `cleanup` receives `completed`.
+`after` only runs when the agent finishes. To release what `before` set up (a lock, a claimed record), define `cleanup(run, context)`. It runs when the run ends, even if `before` stopped or failed. `run` is `{"status": "completed" | "skipped" | "failed" | "cancelled", "error": str | None, "output": str}`. A timeout counts as `failed`. `cleanup` receives `completed` for `StopProcessing` and `skipped` for a skipped workflow.
 
 ```python
 from connic import StopProcessing

@@ -95,7 +95,7 @@ dev:                                # connic dev environments the list doesn't n
 
 ## Building
 
-- Static output only. Vite (React, Vue, Svelte, Solid), Angular, Astro, Next.js with `output: "export"`, SvelteKit with adapter-static, and Nuxt `generate` work. Server rendering, API routes, framework middleware, and on-request image optimization don't run: put that logic in an agent behind an `apps_only` connector (a `type: tool` agent answers without a model call).
+- Static output only. Vite (React, Vue, Svelte, Solid), Angular, Astro, Next.js with `output: "export"`, SvelteKit with adapter-static, and Nuxt `generate` work. Server rendering, API routes, framework middleware, and on-request image optimization don't run: put that logic in an agent behind an `apps_only` connector (a `type: tool` agent can answer without a model call).
 - A deploy installs with the install command in a clean Node environment, runs `build.command`, checks for `<output>/index.html`, and fails with the build output in the deployment log otherwise. A rollback serves the older build again.
 - Builds get no Variables. The app reads its settings at runtime from `/_connic/config.json`, so one build serves every environment.
 - Paths without an extension try `<path>.html`, `<path>/index.html`, then `index.html`, so client-side routing works. A missing file with an extension gets the build's `404.html` when it has one.

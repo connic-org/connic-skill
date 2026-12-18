@@ -147,7 +147,7 @@ guardrails:
 - A `check` triggers the rule when the answer is yes. `classify` (with `options`) and `score` (with `levels`) need `when`, an expression over `value`, `confidence`, `uncertain` and the usual `input`, `output`, `param` and `context` roots. Only `check` has `probability`.
 - `use: <decision>.<question>` asks one question from `decisions/` with its `min_confidence` and `on_uncertain`. Rule settings override them. `by: human` decisions can't be used.
 - `mode` is `block`, `warn` or `review`. `on_uncertain` replaces the mode for an uncertain answer: `allow`, `warn`, `block` or `review`. It needs `min_confidence`.
-- `message` is the reviewer's note and the reason shown on a block; it defaults to the question.
+- `message` sets the review note and the reply when the rule blocks an input or output. Without it, the reviewer sees the question.
 - `on_rejection` sets what a rejected review does: `block` for input; `block` or `rewrite` for output; `fail` (default) or `continue` for tool calls. `rewrite` has the agent revise the reply with the reviewer's feedback and checks the new draft again, up to `max_rewrites` (default 1); it needs a generative agent model. `timeout` sets the review wait, from 30 to 604800 seconds.
 - `condition` skips the rule, and its model call, when false.
 

@@ -2,7 +2,7 @@
 
 Canonical docs: `https://connic.co/docs/v1/build/workflows`
 
-A workflow agent (`type: workflow`) runs other agents of the project in a fixed order. Each step agent keeps its own YAML file, model, tools and middleware, and every step that runs is its own child run. Conditions decide which steps run, what each agent receives and when the workflow ends. Use a workflow when the order is known in advance. When a model should decide whether another agent takes over, give it [`trigger_agent`](predefined-tools.md#agent-orchestration) instead. To route by meaning, put a [`decide` step](#decision-steps) before the branch instead of a classifier agent.
+A workflow agent (`type: workflow`) runs other agents of the project in a fixed order. Each agent runs as a child of the workflow with its own YAML file, model, tools and middleware. Conditions decide which steps run, what each agent receives and when the workflow ends. Use a workflow when the order is known in advance. When a model should decide whether another agent takes over, give it [`trigger_agent`](predefined-tools.md#agent-orchestration) instead. To route by meaning, put a [`decide` step](#decision-steps) before the branch instead of a classifier agent.
 
 ## Contents
 
@@ -48,7 +48,7 @@ steps:
   - draft-reply
 ```
 
-- A workflow requires `version`, `name`, `description` and a non-empty `steps` list. Each step names an agent in `agents/`: an LLM, tool or another workflow agent.
+- A workflow requires `version`, `name`, `description` and a non-empty `steps` list. An agent step names an LLM, tool or workflow agent in `agents/`.
 - `context.is_premium` comes from the workflow's own `before` middleware in `middleware/route-ticket.py`.
 - The workflow's own `guardrails` check its input and its final output. Output rules can't use `on_rejection: rewrite`, which needs a generative model.
 - `concurrency`, `context_compression`, `voice_config`, `apps`, `sandbox` and `approval.inputs` fail validation on a workflow.
@@ -127,7 +127,7 @@ steps:
   - support
 ```
 
-A `decide` step asks questions about the current input and stores the answers under its required `id`. The next step still receives the same input. With one inline question, read `steps.screen.output.value`; with a decision file, read answers by name, e.g. `steps.ticket.output.topic.value`. Decision files, thresholds, reviews by a person and testing: [decisions.md](decisions.md#decide-steps-in-workflows).
+A `decide` step runs within the workflow and has `run_id: null`. It asks questions about the current input and stores the answers under its required `id`. The next step still receives the same input. With one inline question, read `steps.screen.output.value`; with a decision file, read answers by name, e.g. `steps.ticket.output.topic.value`. Decision files, thresholds, reviews by a person and testing: [decisions.md](decisions.md#decide-steps-in-workflows).
 
 ## Nested workflows and approvals
 
@@ -138,7 +138,7 @@ A `decide` step asks questions about the current input and stores the answers un
 
 ## Middleware, retries and defaults
 
-- `middleware/<workflow>.py` runs around the whole workflow. `after` doesn't run when the workflow ends with `status: skipped`; [`cleanup`](tools-and-python.md#cleanup-after-every-run) does and receives `completed`. While the run waits for an approval or a step, `cleanup` waits too and runs once the resumed run ends.
+- `middleware/<workflow>.py` runs around the whole workflow. When the workflow ends with `status: skipped`, connic skips `after` and passes `skipped` to [`cleanup`](tools-and-python.md#cleanup-after-every-run). While the run waits for an approval or a step, `cleanup` waits too and runs once the resumed run ends.
 - `retry_options.attempts`, `initial_delay`, `max_delay` and `rerun_middleware` control operation-level retries of the whole workflow; `attempts` includes the first attempt. `before` runs again only with `rerun_middleware: true`. See [retries](agent-yaml.md#llm-retries-and-timeouts) and [when middleware re-runs](tools-and-python.md#when-middleware-re-runs).
 - A local `steps` list replaces the inherited list from `_defaults.yaml` and keeps repeated agents. An inherited `agents` list doesn't carry over to a workflow.
 
@@ -168,7 +168,7 @@ If the agent inherits `agents` from `_defaults.yaml`, add them to `steps`.
 
 ## Testing
 
-In `connic test`, each step that runs is a child run of the workflow, so [`expected_child_agents`](cli-and-dev.md#asserting-on-triggered-agents) asserts on it. `expected_payload` checks what the step received, and `expected_result` checks its result. A skipped step creates no child run. `expected_triggered` sets a minimum count, e.g. `2` for an agent that runs twice.
+In `connic test`, each agent the workflow calls gets a child run, so [`expected_child_agents`](cli-and-dev.md#asserting-on-triggered-agents) asserts on it. `expected_payload` checks what the step received, and `expected_result` checks its result. A skipped step creates no child run. `expected_triggered` sets a minimum count, e.g. `2` for an agent that runs twice.
 
 ```yaml
 # tests/route-ticket.yaml
@@ -192,8 +192,8 @@ Exercise each path: skipped steps, every `choose` branch, missing fields and ear
 
 ## Traces and MCP
 
-- The workflow trace shows which condition matched, which branch ran and why a step was skipped. Steps after a successful `stop` appear as **Not reached**. Each step that ran links to its own child run.
-- Through connic MCP, [`get_agent`](platform-mcp.md) returns the configured `steps`. `get_run` with `include_traces: true` shows each step's status, condition, selected branch, skip reason and child run ID on the trace entry's `workflow` object.
+- The workflow trace shows which condition matched, which branch ran and why a step was skipped. Steps after a successful `stop` appear as **Not reached**. The trace links each executed agent step to its child run.
+- Through connic MCP, [`get_agent`](platform-mcp.md) returns the configured `steps`. With `include_traces: true`, `get_run` returns a `workflow` object on routing spans. It includes the step status and, where applicable, the condition, selected branch, skip reason and child run ID. Executed `decide` steps appear as `decision` spans.
 
 ## Common mistakes
 
