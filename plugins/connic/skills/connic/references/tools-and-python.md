@@ -70,7 +70,7 @@ def export_invoice(invoice_id: str) -> ToolFile:
 
 For [video analysis](https://connic.co/docs/v1/build/connic-models#video-input), return MP4, MOV or WebM bytes, for example `ToolFile(data=clip_bytes, mime_type="video/mp4")`. connic does not fetch video URLs. For a clip in project files, the agent can call [`file_read`](predefined-tools.md#files) directly.
 
-The agent can analyze up to three clips per turn across run attachments and tool results. The 32 MiB limit covers all run attachments plus videos returned by tools. connic tracks motion and selects up to 24 timestamped frames across the clips, prioritizing sudden changes. The overview omits audio. The agent can call `inspect_video` up to twice per turn to check a shorter interval or zoom in. Session history excludes the videos and sampled frames.
+The agent can analyze up to three clips per turn across run attachments and tool results. Run attachments and files the agent reads directly with `file_read` share a limit of 50 files and 32 MiB per run. Videos from custom tools also count toward the 32 MiB limit. connic tracks motion and selects up to 24 timestamped frames across the clips, prioritizing sudden changes. The overview omits audio. The agent can call `inspect_video` up to twice per turn to check a shorter interval or zoom in. Session history excludes the videos and sampled frames.
 
 ### The `context` parameter (auto-injected)
 
