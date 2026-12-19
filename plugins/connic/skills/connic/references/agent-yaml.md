@@ -178,7 +178,7 @@ The older `database`, `retrieval` and `files` blocks (`collections`/`namespaces`
 
 ## LLM retries and timeouts
 
-For `type: llm`, every failed model request can use the configured retry or fallback path while time and attempts remain. connic skips same-model retries after `unsupported_file_type`, `unsupported_modality`, or `output_limit_without_text`. The last error means the model reached its output limit without text or a tool call. A fallback can still handle the request. `attempts` includes the first ordinary request and defaults to three: without `fallback_model`, the primary gets that budget; with a fallback, the primary is tried once and the fallback gets up to `attempts` requests. The single context-compression repair described below is separate from these counts. connic never restarts the whole LLM agent.
+For `type: llm`, every failed model request can use the configured retry or fallback path while time and attempts remain. connic skips same-model retries after `unsupported_file_type`, `unsupported_modality`, or `output_limit_without_text`. The last error means the model reached its output limit without text or a tool call. A fallback can still handle the request. `attempts` includes the first ordinary request and defaults to three. Without `fallback_model`, the primary gets that budget. With a fallback, connic tries the primary once and sends up to `attempts` requests to the fallback. The single context-compression repair described below is separate from these counts. connic never restarts the whole LLM agent.
 
 `attempt_timeout` defaults to 120 seconds and accepts positive, finite seconds, including fractions. It caps each complete request or entire stream at the remaining run time, whichever is shorter. Receiving stream chunks does not restart the timer. Retries do not divide the remaining time into smaller budgets. Run expiry or cancellation stops all attempts; once text, reasoning, or tool-call output has been streamed, connic never retries, switches models, or repairs context for that request.
 
@@ -316,7 +316,7 @@ When you need *some* deterministic logic alongside an LLM, you don't have to dro
 
 ## Models
 
-Format: `provider/model-name`. Models can be connic-managed or BYOK:
+Use `provider/model-name` for both `model` and `fallback_model`.
 
 - `connic/glm-5.2-fast` (connic-managed, EU-hosted, billed against project credit, no provider key)
 - `openai/gpt-4o`, `openai/gpt-5.2`
@@ -334,7 +334,7 @@ For a custom OpenAI-compatible provider, configure a unique lowercase prefix, th
 
 An available catalog ID ending in `-fast` selects a latency-optimized catalog profile. Some models only have a Fast ID; where both exist, the profiles can differ in output quality, accepted `reasoning_effort` values, context size, or input modalities. Treat each exact ID as distinct and use the limits shown in the model catalog.
 
-Managed and BYOK models can be paired as primary and fallback in either direction.
+Managed models, BYOK models and models on custom endpoints can serve as either primary or fallback.
 
 ## `tools:` list — patterns
 
@@ -417,7 +417,7 @@ session:
   browser: true
 ```
 
-The optional `key` is a `context.*` or `input.*` dot path that can reach nested fields (`input.user.id`); each resolved value gets a separate session. `ttl` is an inactivity timeout in seconds, at least 60; omitted or `null` means no expiry. `browser: false` disables profile persistence while browser tools remain available with fresh state. `files: false` keeps files from earlier runs out of the reused history, so the model does not receive them again with every new message; each one becomes a short note with its file type, and files sent in the current run still reach the model.
+The optional `key` is a `context.*` or `input.*` dot path that can reach nested fields (`input.user.id`); each resolved value gets a separate session. `ttl` is an inactivity timeout in seconds, at least 60; omitted or `null` means no expiry. `browser: false` disables profile persistence while browser tools remain available with fresh state. `files: false` keeps files from earlier runs out of the reused history, so the model does not receive them again with every new message; each one becomes a short note with its file type, and files sent in the current run still reach the model. Videos and their sampled frames stay out of session history even with `files: true`.
 
 Runs sharing a session are not serialized: if two overlap, the run that writes second fails. When runs for the same session can overlap, add `concurrency.key` on the same payload field (e.g. `concurrency.key: conversation_id` with `session.key: input.conversation_id`).
 

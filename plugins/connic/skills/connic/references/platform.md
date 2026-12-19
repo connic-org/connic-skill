@@ -10,17 +10,21 @@ A project has a set of environments, Project credit, API keys, connectors, optio
 
 ## Models
 
-Deployed Projects support two model paths:
+Use any of these providers for the primary or fallback model.
 
 - **connic-managed:** use an exact `connic/*` ID from the [connic model catalog](https://connic.co/docs/v1/build/connic-models). Models run in the EU and use Project credit at catalog rates; no separate provider credentials are needed.
 - **BYOK:** configure credentials under **Project Settings** and use the provider's prefix and model ID. The provider processes and bills the call.
+- For a **custom OpenAI-compatible endpoint**, use the prefix configured in **Project Settings** and the model ID served by that endpoint.
 
-Either can be the primary or fallback model. Never invent a `connic/*` alias or infer an ID from the upstream model name.
+Never invent a `connic/*` alias or infer an ID from the upstream model name.
+
+Without a fallback, connic tries the primary up to `retry_options.attempts` times. With `fallback_model`, connic tries the primary once and gives the fallback up to `attempts` requests. The run records `context.fallback_model_used` when it switches. Each request has a default timeout of 120 seconds, capped by the remaining run time. Context compression allows one separate same-model repair request before fallback. Cancellation, run expiry, or emitted streaming output stops further attempts. See [LLM retries and timeouts](agent-yaml.md#llm-retries-and-timeouts).
+
+Redeploy existing agents before attaching [videos](https://connic.co/docs/v1/build/connic-models#video-input). The same guardrail settings apply to images and videos. Attach up to three MP4, MOV or WebM clips per run. Each clip can last up to 10 minutes. All attachments together must fit within 32 MiB.
 
 For managed inference:
 
 - An available catalog ID ending in `-fast` selects a latency-optimized model variant. Its supported reasoning settings, context limit, or input modalities can differ from the standard ID; the catalog lists the exact differences. A retired model with a replacement uses that model's prices and limits. connic may adjust reasoning settings and lower the output-token limit to match the replacement. Without a replacement, requests fail.
-- Model-call failures use the agent's configured retry attempts, with a default 120-second cap per request, limited by remaining run time. Without a fallback, the primary receives the attempt budget; with `fallback_model`, the primary is tried once and the fallback receives that budget. Context compression allows one separate same-model repair request before fallback. Cancellation, run expiry, or emitted streaming output stops further attempts. See [LLM retries and timeouts](agent-yaml.md#llm-retries-and-timeouts). The run records `context.fallback_model_used` when it switches.
 - Every `connic/*` call stays on EU inference capacity and is not used for model training. Catalog warning labels identify non-EU-native upstream providers or a provider's data-retention policy; those labels do not change the EU inference location. Models without a retention label run only on providers with a zero-data-retention policy.
 - A managed request cancelled by the run timeout or a manual stop settles at zero tokens and releases its reserved Project credit.
 - `connic/decision-1` answers yes/no, category, and score questions with a confidence and bills input tokens only. It writes no text, so agents still need a chat model. It runs [decisions](decisions.md), guardrail questions, the `topic_restriction` and `relevance` guardrails, judges, and `tool_search.rerank_model`.

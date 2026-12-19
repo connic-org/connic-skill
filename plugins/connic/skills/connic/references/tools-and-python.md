@@ -50,7 +50,7 @@ async def web_lookup(url: str, timeout: int = 10) -> dict:
 
 ### Returning files
 
-Return `ToolFile` when the next model turn needs a document, image, audio file, or other binary result. Set the MIME type and exactly one source: inline `data` bytes or a `uri`.
+Return `ToolFile` when the agent needs to inspect a document, image, audio file, video or other binary result. Set the MIME type and supply either inline bytes in `data` or a `uri`.
 
 ```python
 from connic import ToolFile
@@ -66,7 +66,11 @@ def export_invoice(invoice_id: str) -> ToolFile:
     )
 ```
 
-`name` and `size_bytes` are optional. Inline byte size is inferred; if supplied, `size_bytes` must match the data length. A tool may return one `ToolFile` or include files alongside JSON and text values in a list or tuple. Raw `bytes` are rejected because they do not identify a MIME type. URI accessibility and supported media formats depend on the selected model provider. For `connic/*` models, return documents as inline `data`.
+`name` and `size_bytes` are optional. Inline byte size is inferred; if supplied, `size_bytes` must match the data length. A tool may return one `ToolFile` or include files alongside JSON and text values in a list or tuple. Raw `bytes` are rejected because they do not identify a MIME type. Check the [connic model catalog](https://connic.co/docs/v1/build/connic-models#file-input) for file input requirements.
+
+For [video analysis](https://connic.co/docs/v1/build/connic-models#video-input), return MP4, MOV or WebM bytes, for example `ToolFile(data=clip_bytes, mime_type="video/mp4")`. connic does not fetch video URLs. For a clip in project files, the agent can call [`file_read`](predefined-tools.md#files) directly.
+
+The agent can analyze up to three clips per turn across run attachments and tool results. The 32 MiB limit covers all run attachments plus videos returned by tools. connic tracks motion and selects up to 24 timestamped frames across the clips, prioritizing sudden changes. The overview omits audio. The agent can call `inspect_video` up to twice per turn to check a shorter interval or zoom in. Session history excludes the videos and sampled frames.
 
 ### The `context` parameter (auto-injected)
 
