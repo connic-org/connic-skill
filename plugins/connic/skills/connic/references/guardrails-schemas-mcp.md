@@ -113,7 +113,7 @@ Older files nest these settings under `config:`. That still loads, and `connic l
 
 ### Decision questions
 
-A rule can ask `connic/decision-1` a question about the request (input), the reply (output), or a tool call's parameters (`guardrails.tools.<tool-ref>`) instead of naming a `type`:
+A rule can ask the [decision model](https://connic.co/docs/v1/build/connic-models#decision-model) about the request (input), the reply (output), or a tool call's parameters (`guardrails.tools.<tool-ref>`). Use a question in place of `type`.
 
 ```yaml
 guardrails:
@@ -150,7 +150,7 @@ guardrails:
       provider: lakera           # default | lakera (for prompt_injection)
 ```
 
-Available providers vary by type: `moderation` supports `openai` and `perspective`; `prompt_injection` supports `lakera`. With `model: connic/decision-1`, `topic_restriction` and `relevance` return a confidence score and accept `min_confidence` and `on_uncertain`. `topic_restriction` then needs `allowed_topics` or `blocked_topics`. The remaining built-in types do not need a provider setting.
+Set `provider` to `openai` or `perspective` for `moderation`, or to `lakera` for `prompt_injection`. The remaining built-in types do not need a provider setting. For `topic_restriction` and `relevance`, see [decision questions in guardrails](decisions.md#questions-in-guardrails) for confidence thresholds and handling uncertain answers.
 
 ### Common rule fields
 

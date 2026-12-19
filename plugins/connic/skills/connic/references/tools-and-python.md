@@ -114,7 +114,7 @@ These Python exceptions apply to project code. Errors from a remote MCP server a
 
 ### Decisions
 
-`from connic import decide` asks `connic/decision-1` yes/no, category, and score questions from a tool or middleware: `await decide("support-triage", input=text)` for a file in `decisions/`, or `decide.check(...)`, `decide.classify(...)`, `decide.score(...)` for one question. Read `answer.value` and `answer.uncertain` explicitly; using an answer as a boolean raises `TypeError`. See [decisions.md](decisions.md#decide-in-code).
+Use `from connic import decide` to call the [decision model](https://connic.co/docs/v1/build/connic-models#decision-model) from a tool or middleware. Call `await decide("support-triage", input=text)` for a file in `decisions/`, or use `decide.check(...)`, `decide.classify(...)` or `decide.score(...)` for one question. Read `answer.value` and `answer.uncertain` explicitly. Using an answer as a boolean raises `TypeError`. See [decisions.md](decisions.md#decide-in-code).
 
 ### Logging
 
@@ -446,7 +446,7 @@ System fields populated by connic and available from `before`, tools, hooks, and
 - `connector_id` (str, if triggered via a connector)
 - `timestamp` (ISO 8601)
 - `payload` (dict) — the **original connector payload** (webhook JSON body, GET query params, form fields, Kafka message, etc.). This is the raw input before connic shaped it into the LLM-facing `content`. Read it from anywhere — tools and `after` see the same `payload` middleware does.
-- `request` (dict, webhook runs only) — the HTTP request that started the run: `method`, `headers`, `query`, `received_at` (when connic received it, UTC ISO 8601), `body_base64`. Use it to verify signed requests; see [verifying the sender](connectors.md#webhook).
+- `request` (dict, webhook runs only) — the HTTP request that started the run: `method`, `headers`, `query`, `received_at` (when connic received it, UTC ISO 8601), and `body_base64` when available. With `body_omitted: true`, middleware cannot check a signature that requires the raw body. For details, see [verifying the sender](connectors.md#webhook).
 - `app` identifies the app (`{"id", "key"}`). `end_user` describes the [app visitor](apps.md#calling-agents-through-connectors) (`{"id", "email", "name", "groups", "signed_in", "claims"}`), including in runs started with `trigger_agent`. connic sets these fields separately from the payload.
 - `token_usage` (dict, available in middleware `after`)
 - `duration_ms` (number, available in middleware `after`)

@@ -28,7 +28,7 @@ my-project/
 │   └── invoice.json
 ├── guardrails/                # *.py — custom guardrail modules
 │   └── domain_check.py
-├── decisions/                 # optional <name>.yaml questions for connic/decision-1 (flat, no nesting)
+├── decisions/                 # optional <name>.yaml decision files (flat, no nesting)
 │   └── support-triage.yaml
 ├── connectors/                # *.yaml connectors, applied by deploys (flat, no nesting)
 │   └── order-events.yaml
@@ -61,7 +61,7 @@ These are how files wire up. There is no central manifest — the layout *is* th
 | `tools/<module>.py` with function `foo` | Reference as `<module>.foo` in an agent's `tools:` list. Nested: `tools/math/calc.py::add` → `math.calc.add`. Wildcards (`module.*`, `module.search_*`) supported. |
 | `schemas/<name>.json` | Reference as `output_schema: <name>` in an agent. Valid JSON Schema (subset — see [guardrails-schemas-mcp.md](guardrails-schemas-mcp.md#output-schemas)). |
 | `guardrails/<name>.py` | Reference as `name: <name>` inside a `guardrails: - type: custom` block — filename must match exactly. |
-| `decisions/<name>.yaml` | Declares one decision: questions for `connic/decision-1`. Workflows ask it with `decide: <name>`, guardrails with `use: <name>.<question>`, code with `decide("<name>", input=...)`. See [Decisions](decisions.md). |
+| `decisions/<name>.yaml` | Declares questions for the [decision model](https://connic.co/docs/v1/build/connic-models#decision-model). Workflows ask them with `decide: <name>`, guardrails with `use: <name>.<question>`, code with `decide("<name>", input=...)`. See [Decisions](decisions.md). |
 | `connectors/<key>.yaml` | Declares one connector; the file name is its key and identity. Deploys create, update, or retire it per environment. See [Connectors in code](connectors.md#connectors-in-code). |
 | `apps/<key>.yaml` | Declares one app; the file name is its key. `build` requires sources in `apps/<key>/`; with `instances_only: true`, both can be omitted. See [Apps](apps.md). |
 | `retrieval/<folders>/<file>` | One Retrieval entry per file: folders form the namespace, the file name is the entry ID. Activations and rollbacks sync the environment's entries from code to the deployment's files. See [Retrieval in code](platform.md#retrieval-in-code). |
@@ -72,7 +72,7 @@ Parameters without type hints are still exposed but default to `{"type": "string
 
 ## Upload size and file types
 
-A deploy or `connic dev` upload can be up to 50 MB, counted unpacked. Python files outside `apps/` are limited to 256 KiB each, including fixtures in `tests/files/`. Outside `tests/files/`, `retrieval/`, and `apps/`, files must be text with one of these extensions: `.py`, `.yaml`, `.txt`, `.json`, `.csv`, `.md`, `.toml`, `.jsonl`. MP3 and WAV audio (`.mp3`, `.wav`) is allowed there too, such as a voice connector's hold audio. `tests/files/` accepts any file type, binary included. `retrieval/` accepts the file types of Retrieval uploads, binary included. Other binary files a tool needs at runtime, such as images or PDFs, belong in [Files](predefined-tools.md#files) (`file_read`, `web_browser_upload(path=...)`), not base64 in the code.
+The unpacked size limit for deployments and `connic dev` uploads is 50 MB. Direct uploads through [connic MCP](platform-mcp.md#tools) accept up to 128 UTF-8 text files totaling at most 512 KiB. Python files outside `apps/` are limited to 256 KiB each, including fixtures in `tests/files/`. Outside `tests/files/`, `retrieval/`, and `apps/`, files must be text with one of these extensions: `.py`, `.yaml`, `.txt`, `.json`, `.csv`, `.md`, `.toml`, `.jsonl`. MP3 and WAV audio (`.mp3`, `.wav`) is allowed there too, such as a voice connector's hold audio. `tests/files/` accepts any file type, binary included. `retrieval/` accepts the file types of Retrieval uploads, binary included. Other binary files a tool needs at runtime, such as images or PDFs, belong in [Files](predefined-tools.md#files) (`file_read`, `web_browser_upload(path=...)`), not base64 in the code.
 
 ## Cascading `_defaults.yaml`
 

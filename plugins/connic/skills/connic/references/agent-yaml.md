@@ -25,8 +25,8 @@ temperature: 0.1                   # default 1.0; range 0.0–2.0
 timeout: 45                        # seconds for one run; minimum 5; no default; capped by the plan's run timeout (connic.co/pricing)
 max_iterations: 8                  # default 100; minimum 1
 max_concurrent_runs: 20            # default 1; minimum 1
-reasoning_effort: high             # auto is the default; supported overrides are model-specific
-reasoning_budget: 4096             # optional; only for models that accept a raw token budget
+reasoning_effort: high             # default: auto. Check the model catalog for other values.
+reasoning_budget: 4096             # deprecated. Use reasoning_effort instead.
 
 tools:                              # max 200 combined with generated approval.inputs tools; MCP server tools and discoverable_tools don't count
   - billing.lookup_invoice          # tools/billing.py::lookup_invoice
@@ -200,7 +200,7 @@ Set the context value in `before` middleware. A tool that changes it (`context["
 
 ## Voice LLM agent
 
-connic voice is in beta. Add `voice_config` to an LLM agent that uses a native realtime audio model. An empty `voice_config: {}` enables voice with default settings.
+connic voice is in beta. Choose a [voice model](https://connic.co/docs/v1/build/connic-models#voice-models) for an agent with `type: llm` and check its voice IDs and transcription settings. An empty `voice_config: {}` enables voice with default settings.
 
 ```yaml
 version: "1.0"
@@ -232,17 +232,13 @@ tools:
 
 All `voice_config` fields are optional except `interruptions.enabled` when the `interruptions` object is present. `thinking_sound`, `hang_up_allowed`, and `press_keys_allowed` default to `true`, `wait_on_hold_allowed` to `false`; omitting `interruptions` leaves interruptions enabled, and omitting `greeting` makes the agent wait for the other side to speak first, on incoming and outgoing calls. The caller can't interrupt the greeting. `silence_ms` defaults to 500 milliseconds and must be greater than zero. `interruptions.min_speech_ms` is how long the caller must speak while the agent talks before the agent stops; it defaults to 500 milliseconds and accepts 0 to 5000. `idle_timeout_seconds` must be greater than zero and counts only speech (the agent's while it plays on the call, and the other side's); running tools and waiting on hold keep the call open. `language` takes a code such as `de-DE`: it goes into the instructions, which set the spoken language, and to the provider's transcription.
 
-For OpenAI, `transcription_model` selects the model that transcribes caller speech. For Azure, it names an existing transcription deployment in the same resource. Omit it to disable caller transcription for those providers. Gemini, Vertex AI, and `connic/gemini-3.8-live` provide native transcription without this setting.
-
-Voice agents require `type: llm` and a voice model. `connic/gemini-3.8-live` needs no provider credentials and bills its audio and text tokens from Project credit; it takes Gemini voice names such as `Kore`. With provider credentials, use a model prefixed with `openai/`, `azure/`, `gemini/`, or `vertex_ai/`; the selected provider determines which realtime model and voice IDs are available. Other `connic/*` models don't support voice.
-
-Set `reasoning_effort` to request a reasoning level. connic passes the setting to the provider, which rejects unsupported settings or values. Omit it or use `auto` for the model default.
+Set `transcription_model` if the provider needs a separate model or deployment to transcribe caller speech. Omit `reasoning_effort` or use `auto` for the model default.
 
 Python tools, retrieval, MCP servers, conditional and discoverable tools, tool hooks, delegation, and middleware remain available. connic rejects input and output guardrails, `approval`, `output_schema`, `output_schema_dict`, and `fallback_model` because it streams voice audio immediately. Automated test suites do not run voice sessions; use `connic lint`, deploy the agent, and test it in a live conversation.
 
-Calls longer than about 15 minutes on Gemini, Vertex AI, and `connic/gemini-3.8-live` need `context_compression`; without it, the provider ends the call. With it, the provider drops or summarizes the oldest part of the call and keeps the instructions. On voice agents `context_compression` takes only `enabled` and `max_prompt_tokens` (compress once the call reaches that many tokens); `model`, `keep_recent_messages`, and `session_history` fail validation. OpenAI and Azure drop the oldest turns once a call fills the context window; `max_prompt_tokens` sets how many tokens they keep.
+For [long calls](https://connic.co/docs/v1/build/connic-models#voice-call-length), check when the model needs `context_compression`. Voice agents accept only `enabled` and `max_prompt_tokens` in this block. Setting `model`, `keep_recent_messages` or `session_history` here fails validation.
 
-Billing: a call is one run, billed as the run start plus runtime per second from the start of the run to the end of the call, including an outgoing call's ringing and time on hold. There is no voice fee. The model provider bills tokens when using customer-provided model credentials; the phone provider bills the call. connic stores no call audio; the transcript is the run output and appears in traces. Data location: Vertex AI runs in the project's saved location (`eu` = EU multi-region); Azure runs in the resource's region (EU region plus Data Zone deployment); OpenAI's endpoint and Gemini API keys have no region setting. Phone-side settings are in [connectors.md](connectors.md).
+connic bills one run start per call and charges for runtime by the second, including ringing on outgoing calls and time on hold. There is no separate voice fee. With BYOK, the model provider bills tokens. The phone provider bills the call. connic stores no call audio. The transcript is the run output and appears in traces. See [voice data location](https://connic.co/docs/v1/build/voice#data-location) for regional settings.
 
 Use connic connectors to answer or place phone calls with a deployed voice agent. Configure the connector in the Dashboard or in `connectors/*.yaml`, not in agent YAML. Twilio Voice and Telnyx Voice use a saved Connection. See [connectors.md](connectors.md) for setup instructions.
 
@@ -318,21 +314,9 @@ When you need *some* deterministic logic alongside an LLM, you don't have to dro
 
 Use `provider/model-name` for both `model` and `fallback_model`.
 
-- `connic/glm-5.2-fast` (connic-managed, EU-hosted, billed against project credit, no provider key)
-- `openai/gpt-4o`, `openai/gpt-5.2`
-- `gemini/gemini-2.5-pro`, `gemini/gemini-2.5-flash`
-- `anthropic/claude-opus-4-7`, `anthropic/claude-sonnet-4-6`
-- `azure/<deployment-name>` (requires Base URL + API version in dashboard)
-- `bedrock/us.anthropic.claude-opus-4-7-v1:0`
-- `vertex_ai/gemini-2.5-pro`
-- `openrouter/anthropic/claude-sonnet-4.5`
-- Custom OpenAI-compatible prefix configured in **Project Settings**: `<prefix>/<model-name>`
+For managed models, copy the exact ID from the [connic model catalog](https://connic.co/docs/v1/build/connic-models). Check the inputs, context limit and `reasoning_effort` values for both IDs, including any [Fast IDs](https://connic.co/docs/v1/build/connic-models#fast-ids).
 
-Use exact `connic/*` IDs from the live [connic model catalog](https://connic.co/docs/v1/build/connic-models). For BYOK or custom providers, use an ID supported by the configured provider. Don't invent aliases or substitute another model.
-
-For a custom OpenAI-compatible provider, configure a unique lowercase prefix, the API base URL, and an optional API key. The `connic` prefix is reserved for managed models.
-
-An available catalog ID ending in `-fast` selects a latency-optimized catalog profile. Some models only have a Fast ID; where both exist, the profiles can differ in output quality, accepted `reasoning_effort` values, context size, or input modalities. Treat each exact ID as distinct and use the limits shown in the model catalog.
+For BYOK or a custom endpoint, use the configured provider's model ID. For Azure, use `azure/<deployment-name>` and set the base URL and API version in **Project Settings**. For a custom OpenAI-compatible provider, configure a unique lowercase prefix, the API base URL, and an optional API key. The `connic` prefix is reserved for managed models.
 
 Managed models, BYOK models and models on custom endpoints can serve as either primary or fallback.
 
@@ -366,7 +350,7 @@ Every exact tool reference must resolve. A wildcard without a dot matches predef
 
 The tool limit in agent configuration is 200 per agent. Each function a `tools` entry resolves to counts once: `billing.*` counts every sync or async function defined in `tools/billing.py` whose name does not start with `_`, but not functions imported into that file, and a predefined or `api:` wildcard counts every tool it matches (`web_browser_*` is 15). A `connector:` reference counts each connector tool it matches. Generated `approval.inputs` tools count, and so do `search_tools` and `use_tool` once any tool is discoverable. `discoverable_tools`, MCP server tools, and the sandbox tool `run_code` don't count. `connic lint` reports an agent over the limit, and `connic test`, `connic dev`, and deploys reject it. For larger sets, move rarely used tools to `discoverable_tools`.
 
-Use `discoverable_tools` for tools the agent should find by natural-language search instead of loading upfront. It accepts the same exact references, wildcards, and conditions as `tools`. When any local or MCP tools are discoverable, connic provides `search_tools` and `use_tool` automatically; do not list them yourself. A function cannot appear in both `tools` and `discoverable_tools`, and exposed function names must be unique across both lists. A tool whose condition is false for the run doesn't show up in `search_tools` and can't be called. Tool hooks and `guardrails.tools` treat a discovered tool like one in `tools`; hooks see the tool's own name, not `use_tool`. `search_tools` matches the words of the query against tool names and descriptions, so descriptions must use the language the agent works in. With `tool_search.rerank_model: connic/decision-1`, it ranks available tools by relevance, including tools without matching keywords; if the model is unavailable, keyword matching applies. If the model knows the name of a discoverable tool available to the run, it can call that tool directly. Searching takes an extra model step. Keep frequently used tools in `tools` and reserve discovery for large, rarely used sets.
+Use `discoverable_tools` for tools the agent should find by natural-language search instead of loading upfront. It accepts the same exact references, wildcards, and conditions as `tools`. When any local or MCP tools are discoverable, connic provides `search_tools` and `use_tool` automatically; do not list them yourself. A function cannot appear in both `tools` and `discoverable_tools`, and exposed function names must be unique across both lists. A tool whose condition is false for the run doesn't show up in `search_tools` and can't be called. Tool hooks and `guardrails.tools` treat a discovered tool like one in `tools`; hooks see the tool's own name, not `use_tool`. `search_tools` matches the words of the query against tool names and descriptions, so descriptions must use the language the agent works in. Set `tool_search.rerank_model` to the [decision model ID](https://connic.co/docs/v1/build/connic-models#decision-model) to rank tools by relevance, including tools without matching keywords. If the model is unavailable, `search_tools` uses keyword matching. If the model knows the name of a discoverable tool available to the run, it can call that tool directly. Searching takes an extra model step. Keep frequently used tools in `tools` and reserve discovery for large, rarely used sets.
 
 ### Connector tools
 

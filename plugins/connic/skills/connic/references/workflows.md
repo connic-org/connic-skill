@@ -62,7 +62,7 @@ steps:
 | `- agent: <name>` with `id`, `condition`, `input` | The agent with a step ID, a condition or a custom payload. Use this form for conditional agents named `agent`, `id`, `condition`, `input`, `choose`, `decide` or `stop`. |
 | `- choose: [...]` | The first agent whose condition is true. Exactly one unconditional fallback must come last. |
 | `- stop: <condition>` or `- stop: {condition, output, status}` | Nothing. Ends the workflow when the condition is true. |
-| `- decide: ...` with `id` | Questions for `connic/decision-1` or a person. See [Decision steps](#decision-steps). |
+| `- decide: ...` with `id` | Questions for the [decision model](https://connic.co/docs/v1/build/connic-models#decision-model) or a person. See [Decision steps](#decision-steps). |
 
 Repeated agents are allowed. Give each invocation a unique `id` to refer to it separately.
 

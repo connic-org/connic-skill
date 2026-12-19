@@ -24,7 +24,7 @@ Install the plugin through the client's plugin marketplace before considering a 
 
 1. Use the bundled `connic` server when it is available. Only use the client's manual MCP flow when the user explicitly wants an MCP-only setup; the endpoint is `https://mcp.connic.co/mcp`.
 2. Complete the browser sign-in and review the connic consent screen.
-3. Select exactly one project, then choose all environments or an explicit environment subset.
+3. Select one project or create one with a name and region. Choose all environments or a subset. The client gets access only after you approve the connection.
 4. Review **Allow all read permissions** and **Allow all write actions**. Turn either switch off to choose individual permissions.
 5. Review, edit, or revoke your authorization under **Project Settings → API Keys & MCP Auth**.
 
@@ -51,6 +51,10 @@ connic MCP does not start agent runs directly. Use a connector for event-driven 
 Use `preview: true` with `bulk_cancel_runs` or `bulk_rerun_runs` to count matched, eligible, and skipped runs without executing the action. Preview requires `runs.view` as well as permission to cancel or rerun. `over_limit` is true if more than 100 runs are eligible. Set `exclude_deploy_gate: true` to skip deployment tests and keep live A/B test runs.
 
 To resume an interrupted `bulk_rerun_runs` batch, retry with the same selection and the `batch_id` from the first request or from `error.batch_id`. A retry without that ID starts a new batch.
+
+`rename_project` takes a `name` and requires `project.update` and access to all environments.
+
+For a Git-connected project, use `create_deployment`. Otherwise, `upload_deployment` takes the complete project in `files`, with a unique project-relative `path` and text `content` for each file. Send 1–128 UTF-8 files totaling at most 512 KiB. Omit hidden files and credentials. Both tools require `deployments.create` and access to any separate test environment. Pass `environment_id` unless the authorization explicitly selects a single environment.
 
 `list_deployment_runs` requires access to every environment with runs for the deployment, including its test runs. If only connector changes failed, `deploy_anyway` runs any configured test gate and requires access to its test environment. If tests failed, it skips the test gate.
 

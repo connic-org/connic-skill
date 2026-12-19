@@ -2,7 +2,7 @@
 
 Canonical docs: `https://connic.co/docs/v1/build/decisions`
 
-A decision asks `connic/decision-1` yes/no, category and score questions about text or JSON. Each answer comes with a confidence from 0 to 1; the model writes no text. Use decisions to choose workflow steps, an agent's model or tools, to skip unwanted runs, to check guardrails and to hand unclear cases to a person. Before building a classifier agent or keyword rules for routing, spam filtering or escalation, use a decision. decision-1 bills input tokens only, as Project credit at the [catalog](https://connic.co/docs/v1/build/connic-models) rate.
+Use decisions to choose workflow steps, select an agent's model or tools, skip unwanted runs, check guardrails or hand unclear cases to a person. See the [decision model](https://connic.co/docs/v1/build/connic-models#decision-model) for supported inputs, limits and pricing.
 
 ## Contents
 
@@ -42,7 +42,7 @@ on_uncertain:
 - Each question has exactly one of `check` (yes/no), `classify` with `options` (2 to 255 unique labels of up to 128 characters) or `score` with `levels` (2 to 255).
 - `min_confidence` and `on_uncertain` are set per question. `on_uncertain` takes only `review` and needs a `min_confidence` for the same question.
 - `by: human` asks a person every time without calling a model. It takes no `model`, `min_confidence` or `on_uncertain` and works only in workflow `decide` steps.
-- Omit `model`. Decisions run on `connic/decision-1`; any other model fails at run time.
+- Omit `model`. Specifying a different model fails at run time.
 
 ## Answers
 
@@ -52,7 +52,7 @@ on_uncertain:
 | `classify` | one of the option labels | `probabilities` per label |
 | `score` | the expected level from 1, often fractional (`2.94`) | `probabilities` per level number (`"1"`, `"2"`, …) |
 
-Every model answer also has `confidence` and `uncertain`, which is true when the confidence is below the question's `min_confidence`. A minimum alone only marks the answer and the run continues with it. With `on_uncertain: review` a person answers instead. Within one run, the same question about the same input is answered once and reused.
+Every model answer includes `confidence` (0 to 1) and `uncertain`. When confidence falls below the question's `min_confidence`, connic sets `uncertain` to `true` and continues with the answer. With `on_uncertain: review` a person answers instead. Within one run, the same question about the same input is answered once and reused.
 
 ## `decide` steps in workflows
 
@@ -151,7 +151,7 @@ guardrails:
 - `on_rejection` sets what a rejected review does: `block` for input; `block` or `rewrite` for output; `fail` (default) or `continue` for tool calls. `rewrite` has the agent revise the reply with the reviewer's feedback and checks the new draft again, up to `max_rewrites` (default 1); it needs a generative agent model. `timeout` sets the review wait, from 30 to 604800 seconds.
 - `condition` skips the rule, and its model call, when false.
 
-Built-in `topic_restriction` and `relevance` rules can run on decision-1 with `model: connic/decision-1`. They then accept `min_confidence` and `on_uncertain`; `topic_restriction` needs `allowed_topics` or `blocked_topics`.
+Set `model` to the [decision model ID](https://connic.co/docs/v1/build/connic-models#decision-model) to use `min_confidence` and `on_uncertain` with `topic_restriction` and `relevance`. For `topic_restriction`, specify `allowed_topics` or `blocked_topics`.
 
 ## `decide` in code
 
@@ -179,7 +179,7 @@ async def route_ticket(text: str) -> dict:
 
 ## Testing
 
-In `connic test`, questions go to decision-1 as in a deployed agent. A run that a `stop` skips has `status == "skipped"`, so the case needs an `expected_result` that allows it.
+`connic test` sends questions to the same decision model as a deployed agent. A run that a `stop` skips has `status == "skipped"`, so the case needs an `expected_result` that allows it.
 
 To answer an open question the way a reviewer would, add an [`approval_decisions`](cli-and-dev.md#testing-approvals-hitl) entry with `tool: __decision__`, `decision: approve` and `answers`, and match the step with `params.step`:
 
@@ -203,7 +203,7 @@ tests:
 
 ## Playground and traces
 
-In **Playground**, switch from **Agent** to **Decision**, select a decision deployed in the environment, enter Text or JSON and click **Test decision**. It shows every answer with its confidence and minimum and runs no agents or tools. Tests use Project credit at the decision-1 rate. `by: human` decisions aren't listed.
+In **Playground**, switch from **Agent** to **Decision**, select a decision deployed in the environment, enter Text or JSON and select **Test decision**. It shows every answer with its confidence and minimum and runs no agents or tools. Tests use Project credit at the [decision model rate](https://connic.co/docs/v1/build/connic-models#decision-model). `by: human` decisions aren't listed.
 
 The trace shows questions and answers in `decision` spans. Model answers include confidence and any minimum you set. After review, the trace shows both answers.
 
@@ -214,5 +214,5 @@ The trace shows questions and answers in `decision` spans. Model answers include
 - `on_uncertain` without a `min_confidence` for the same question.
 - `classify` or `score` in a guardrail rule without `when`.
 - A `by: human` decision in a guardrail or in code. Use `mode: review` on a guardrail rule instead.
-- `on_rejection: rewrite` on an agent whose model is decision-1.
+- `on_rejection: rewrite` without a generative agent model.
 - Putting a decision file in a subfolder of `decisions/`.

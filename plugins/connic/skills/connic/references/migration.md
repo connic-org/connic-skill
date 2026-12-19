@@ -91,7 +91,7 @@ The left column is what to look for in the source; the right column is what repl
 | `json.loads` on the response plus retry on parse errors | `output_schema` with `temperature: 0` |
 | Retry and backoff wrappers, switching models on failure | `retry_options`, `fallback_model` |
 | Trimming or summarizing history to fit the context window | `context_compression` |
-| Text extraction from PDFs before the model call | Pass the file; models with the Files capability read PDFs natively ([platform.md](platform.md#models)) |
+| Text extraction from PDFs before the model call | Check [file input](https://connic.co/docs/v1/build/connic-models#file-input) before passing PDFs directly to the primary and fallback models. |
 | A large set of rarely used tools | `discoverable_tools` |
 
 ### State and data
