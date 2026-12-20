@@ -292,7 +292,7 @@ Steps, conditions, `choose`, `stop`, input mappings, `decide` steps, nested work
 
 ## Tool agent
 
-Runs one custom Python tool under `tools/` without requiring a chat model. Predefined tools, `api:` tools, and wildcard references cannot be a tool agent's body. The tool function **must declare a `payload` parameter and may declare `context`**. No other parameters are permitted, including defaulted parameters. connic calls it with the normalized payload dict and injects `context` when declared. It never expands payload keys into separate arguments. JSON objects arrive as-is, while decoded non-object values are wrapped as `{"input": <value>}`. A workflow passes the tool's result to the next step as a JSON value. It parses strings that contain a JSON object or array. The run appears in the dashboard with its input, output, and timing.
+Runs one custom Python tool under `tools/` without requiring a chat model. Predefined tools, `api:` tools, and wildcard references cannot be a tool agent's body. The tool function **must declare a `payload` parameter and may declare `context`**. No other parameters are permitted, including defaulted parameters. connic calls it with the normalized payload dict and injects `context` when declared. It never expands payload keys into separate arguments. JSON objects arrive as-is, while decoded non-object values are wrapped as `{"input": <value>}`. A workflow passes the tool agent’s output to the next step as a JSON value. It parses strings that contain a JSON object or array. For each `ToolFile` the tool returns, the output includes only file metadata. The run appears in the dashboard with its input, output, and timing.
 
 ```yaml
 version: "1.0"

@@ -83,7 +83,7 @@ With **Changed Tests Only** on (per environment, in **Project Settings → Git &
 
 **Project → Agent Runs** lists executions; **Project → Logs** aggregates captured custom-code log lines across runs. Run details connect the two:
 
-- Inputs, outputs, every tool call with args and result.
+- Inputs, outputs and tool calls with their arguments and results. For files returned by `file_read`, the trace shows only file metadata.
 - Captured `print()` and `logging` calls. Python logger names must start with `tools.`, `middleware.`, `hooks.`, or `guardrails.` — the dashboard surfaces them as "Tool", "Middleware" (tagged `before`/`after`/`cleanup`), "Hook", or "Guardrail" entries.
 - Token usage, latency, cost per run.
 - Reasoning traces (whenever the provider returns them; controlled by `reasoning_effort` on the agent).
